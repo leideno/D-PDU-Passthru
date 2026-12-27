@@ -1,643 +1,501 @@
-/**********************************************************************************************
- * PDU_API.H
- **********************************************************************************************
- * Contains the official PDU API definitions
- **********************************************************************************************
- * Softing AG     Richard-Reitzner-Allee 6     D-85540 Haar, Germany
- * Projekt        EDIC PDU API                 http://www.softing.com
- **********************************************************************************************
- *
- *          (C)  Copyright by Softing AG, 2012
- *                  All rights reserved
- *
- **********************************************************************************************/
+/* This header defines the D-PDU API (ISO 22900-2) interface types and constants used by this project. */
 
 
 #ifndef __PDU_API_H
 #define __PDU_API_H
 
-// Basic data types
+// Elementary scalar types
 
-typedef unsigned char      UNUM8;      // Unsigned numeric 8 bits
-typedef signed char        SNUM8;      // Signed numeric 8 bits
-typedef unsigned short     UNUM16;     // Unsigned numeric 16 bits
-typedef signed short       SNUM16;     // Signed numeric 16 bits
-typedef unsigned long      UNUM32;     // Unsigned numeric 32 bits
-typedef signed long        SNUM32;     // Signed numeric 32 bits
-typedef char               CHAR8;      // ASCII-coded 8-bit character value (ISO8859-1 (Latin 1))
+typedef unsigned char      UNUM8;  // 8-bit unsigned integer
+typedef signed char        SNUM8;  // 8-bit signed integer
+typedef unsigned short     UNUM16;  // 16-bit unsigned integer
+typedef signed short       SNUM16;  // 16-bit signed integer
+typedef unsigned long      UNUM32;  // 32-bit unsigned integer
+typedef signed long        SNUM32;  // 32-bit signed integer
+typedef char               CHAR8;  // Single-byte character (Latin-1)
 
 
-//************************* Constants: *************************
+// ---- Named constants ----
 
-// D-PDU API item type values
+// Item-kind codes for PDU data items
 typedef enum E_PDU_IT
 {
-   PDU_IT_IO_UNUM32                = 0x1000,  // IOCTL UNUM32 item.
-   PDU_IT_IO_PROG_VOLTAGE          = 0x1001,  // IOCTL Program Voltage item.
-   PDU_IT_IO_BYTEARRAY             = 0x1002,  // IOCTL Byte Array item.
-   PDU_IT_IO_FILTER                = 0x1003,  // IOCTL Filter item.
-   PDU_IT_IO_EVENT_QUEUE_PROPERTY  = 0x1004,  // IOCTL Event Queue Property item.
-   PDU_IT_RSC_STATUS               = 0x1100,  // Resource Status item
-   PDU_IT_PARAM                    = 0x1200,  // ComParam item
-   PDU_IT_RESULT                   = 0x1300,  // Result item
-   PDU_IT_STATUS                   = 0x1301,  // Status notification item
-   PDU_IT_ERROR                    = 0x1302,  // Error notification item
-   PDU_IT_INFO                     = 0x1303,  // Information notification item
-   PDU_IT_RSC_ID                   = 0x1400,  // Resource ID item
-   PDU_IT_RSC_CONFLICT             = 0x1500,  // Resource Conflict Item
-   PDU_IT_MODULE_ID                = 0x1600,  // Module ID item
-   PDU_IT_UNIQUE_RESP_ID_TABLE     = 0x1700,  // Unique Response Id Table Item
-   PDU_IT_IO_VEHICLE_ID_REQUEST    = 0x1800,  // IOCTL DoIP Vehicle Identification Request.
-   PDU_IT_IO_ETH_SWITCH_STATE      = 0x1801,  // IOCTL Switch Ethernet activation pin.
-   PDU_IT_IO_ENTITY_ADDRESS 	     = 0x1802,  // DoIP entity addressing item
-   PDU_IT_IO_ENTITY_STATUS 	     = 0x1803   // DoIP entity status item
+   PDU_IT_IO_UNUM32                = 0x1000,  // Control item carrying a 32-bit value
+   PDU_IT_IO_PROG_VOLTAGE          = 0x1001,  // Control item for programming voltage
+   PDU_IT_IO_BYTEARRAY             = 0x1002,  // Control item carrying a byte buffer
+   PDU_IT_IO_FILTER                = 0x1003,  // Control item for message filtering
+   PDU_IT_IO_EVENT_QUEUE_PROPERTY  = 0x1004,  // Control item describing the event queue
+   PDU_IT_RSC_STATUS               = 0x1100,  // Item reporting resource state
+   PDU_IT_PARAM                    = 0x1200,  // Item holding communication parameters
+   PDU_IT_RESULT                   = 0x1300,  // Item holding a primitive's result
+   PDU_IT_STATUS                   = 0x1301,  // Item notifying a status change
+   PDU_IT_ERROR                    = 0x1302,  // Item notifying an error
+   PDU_IT_INFO                     = 0x1303,  // Item conveying information
+   PDU_IT_RSC_ID                   = 0x1400,  // Item listing resource identifiers
+   PDU_IT_RSC_CONFLICT             = 0x1500,  // Item naming a resource conflict
+   PDU_IT_MODULE_ID                = 0x1600,  // Item identifying a module
+   PDU_IT_UNIQUE_RESP_ID_TABLE     = 0x1700,  // Item holding the unique-response table
+   PDU_IT_IO_VEHICLE_ID_REQUEST    = 0x1800,  // Control item: ask DoIP entities to identify themselves
+   PDU_IT_IO_ETH_SWITCH_STATE      = 0x1801,  // Control item: drive the Ethernet wake/activation line
+   PDU_IT_IO_ENTITY_ADDRESS 	     = 0x1802,  // DoIP item carrying an entity address
+   PDU_IT_IO_ENTITY_STATUS 	     = 0x1803  // DoIP item reporting entity state
 } T_PDU_IT;
 
-// ComPrimitive type values
+// Kinds of communication primitives
 typedef enum E_PDU_COPT
 {
-   PDU_COPT_STARTCOMM            = 0x8001,  // Start communication with ECU by sending an optional request. The detailed behaviour is protocol dependent.
-   PDU_COPT_STOPCOMM             = 0x8002,  // Stop communication with ECU by sending an optional request. The detailed behaviour is protocol dependent.
-   PDU_COPT_UPDATEPARAM          = 0x8003,  // Copies ComParams related to a ComLogicalLink from the working buffer to the active buffer. Prior to update, the values need to be passed to the D-PDU API by calling PDUSetComParam, which modifies the ComParams in the working buffer. 
-   PDU_COPT_SENDRECV             = 0x8004,  // Send request data and/or receive corresponding response data (single or multiple responses). See section 11.1.3.17 for detailed settings of the PDU_COP_CTRL_DATA structure.
-   PDU_COPT_DELAY                = 0x8005,  // Wait the given time span before executing the next ComPrimitive.
-   PDU_COPT_RESTORE_PARAM        = 0x8006   // Copies ComParams related to a ComLogicalLink from active buffer to working buffer. (Converse functionality of PDU_COPT_UPDATEPARAM.)
+   PDU_COPT_STARTCOMM            = 0x8001,  // Optionally begins talking to an ECU; details vary by protocol
+   PDU_COPT_STOPCOMM             = 0x8002,  // Optionally ends talking to an ECU; details vary by protocol
+   PDU_COPT_UPDATEPARAM          = 0x8003,  // Promotes a link's working parameters to its active set (set them first via PDUSetComParam)
+   PDU_COPT_SENDRECV             = 0x8004,  // Transmits a request and collects any matching reply; see the PDU_COP_CTRL_DATA layout (11.1.3.17)
+   PDU_COPT_DELAY                = 0x8005,  // Pause for the given interval before the next primitive runs
+   PDU_COPT_RESTORE_PARAM        = 0x8006  // Inverse of the update operation: restores working values from the active set
 } T_PDU_COPT;
 
-// Object type values
+// MDF object-kind codes
 typedef enum E_PDU_OBJT
 {
-   PDU_OBJT_PROTOCOL  = 0x8021,  // Object type for object PROTOCOL of MDF.
-   PDU_OBJT_BUSTYPE   = 0x8022,  // Object type for object BUSTYPE of MDF.
-   PDU_OBJT_IO_CTRL   = 0x8023,  // Object type for object IO_CTRL of MDF.
-   PDU_OBJT_COMPARAM  = 0x8024,  // Object type for object COMPARAM of MDF.
-   PDU_OBJT_PINTYPE   = 0x8025,  // Object type for object PINTYPE of MDF.
-   PDU_OBJT_RESOURCE  = 0x8026   // Object type for object RESOURCE of MDF.
+   PDU_OBJT_PROTOCOL  = 0x8021,  // Code for the PROTOCOL object
+   PDU_OBJT_BUSTYPE   = 0x8022,  // Code for the BUSTYPE object
+   PDU_OBJT_IO_CTRL   = 0x8023,  // Code for the IO_CTRL object
+   PDU_OBJT_COMPARAM  = 0x8024,  // Code for the COMPARAM object
+   PDU_OBJT_PINTYPE   = 0x8025,  // Code for the PINTYPE object
+   PDU_OBJT_RESOURCE  = 0x8026  // Code for the RESOURCE object
 } T_PDU_OBJT;
 
-// Status values
+// State codes
 typedef enum E_PDU_STATUS
 {
-   /*  ComPrimitive status */ 
-   PDU_COPST_IDLE         = 0x8010,  /* ComPrimitive is in the CommLogicalLink's ComPrimitive Queue */
-                                     /* and has not been acted upon. */
-   PDU_COPST_EXECUTING    = 0x8011,  /* ComPrimitive has been pulled from the CommLogicalLink's ComPrimitive Queue */
-                                     /* and is in an active state. */
-   PDU_COPST_FINISHED     = 0x8012,  /* ComPrimitive is finished. */
-                                     /* No further event items will be generated for this ComPrimitive. */
-   PDU_COPST_CANCELLED    = 0x8013,  /* ComPrimitive was cancelled by a PDUCancelComPrimitive request.  */
-                                     /* No further event items will be generated for this ComPrimitive. */
-   PDU_COPST_WAITING      = 0x8014,  /* A periodic send ComPrimitive (NumSendCycles > 1) has finished its periodic cycle */
-                                     /* and is waiting for its next cyclic time for transmission. */
+/* Primitive states */
+   PDU_COPST_IDLE         = 0x8010,  /* Primitive queued on its link, not yet started */
+   PDU_COPST_EXECUTING    = 0x8011,  /* Primitive dequeued and currently running */
+   PDU_COPST_FINISHED     = 0x8012,  /* Primitive completed; no more events for it */
+   PDU_COPST_CANCELLED    = 0x8013,  /* Primitive aborted via PDUCancelComPrimitive; no more events for it */
+   PDU_COPST_WAITING      = 0x8014,  /* Cyclic send primitive between cycles, awaiting its next slot */
 
-   /*  ComLogicalLink status */ 
-   PDU_CLLST_OFFLINE      = 0x8050,  /* ComLogicalLink is in communication state "offline".               */
-   PDU_CLLST_ONLINE       = 0x8051,  /* ComLogicalLink is in communication state "online".                */
-   PDU_CLLST_COMM_STARTED = 0x8052,  /* ComLogicalLink is in communication state "communication started". */
-                                     /* A PDU_COPT_STARTCOMM ComPrimitive has been commanded.             */
-                                     /* The ComLogicalLink is in a transmit/receive state.                */
+/* Logical-link states */
+   PDU_CLLST_OFFLINE      = 0x8050,  /* Link offline */
+   PDU_CLLST_ONLINE       = 0x8051,  /* Link online */
+   PDU_CLLST_COMM_STARTED = 0x8052,  /* Link communication begun (start-comm issued); now in transfer state */
 
-   /*  Module status */ 
-   PDU_MODST_READY     = 0x8060,   /* The MVCI Protocol Module is ready for communication. */
-                                   /* The MVCI Protocol Module has been connected by this D-PDU API Session (See PDUModuleConnect) */
-   PDU_MODST_NOT_READY = 0x8061,   /* The MVCI Protocol Module is not ready for communication. */
-                                   /* Additional information about the cause may be provided via an additional vendor specific */
-                                   /* status code returned in pExtraInfo. Refer to description of PDUGetStatus. */
-                                   /* EXAMPLE: After running a PDU_IOCTL_RESET command on the module, it may take some time for */
-                                   /* the module until it becomes ready. */
-                                   /* Module is connected by this D-PDU API Session, but it is not ready for communication. */
-   PDU_MODST_NOT_AVAIL = 0x8062,   /* The MVCI Protocol Module is unavailable for connection. */
-                                   /* E.g. MVCI Protocol Module is in use by another D-PDU API connection or communication was */
-                                   /* lost after previously being in a PDU_MODST_READY state. */
-   PDU_MODST_AVAIL     = 0x8063    /* The MVCI Protocol Module is available for connection (i.e. not yet connected by a D-PDU API */
-                                   /* session.) See PDUModuleConnect and PDUModuleDisconnect) */
+/* Module states */
+   PDU_MODST_READY     = 0x8060,  /* Module connected in this session and usable */
+   PDU_MODST_NOT_READY = 0x8061,  /* Module connected but not yet usable; extra detail may appear in pExtraInfo (see PDUGetStatus), e.g. still busy after a reset IOCTL */
+   PDU_MODST_NOT_AVAIL = 0x8062,  /* Module cannot be connected now, e.g. taken by another session or lost after being ready */
+   PDU_MODST_AVAIL     = 0x8063  /* Module free to connect (not yet attached to any session; see PDUModuleConnect/Disconnect) */
 } T_PDU_STATUS;
 
 
-// Information event values
+// Information-event codes
 typedef enum E_PDU_INFO
 {
-   PDU_INFO_MODULE_LIST_CHG   = 0x8070,  /* New MVCI Protocol Module list is available.          */
-                                         /* Client application should call PDUGetModuleIds       */
-                                         /* to get a list of the new set of modules and status.  */
-                                         /* Related to the System Callback                       */
-   PDU_INFO_RSC_LOCK_CHG      = 0x8071,  /* There has been a change in the lock status on a shared physical resource. */
-                                         /* Call PDUGetResourceStatus to get a description of the new lock status.    */
-                                         /* Only applicable to a resource shared by multiple ComLogicalLinks.         */
-                                         /* Related to the ComLogicalLink Callback.                                   */
-   PDU_INFO_PHYS_COMPARAM_CHG = 0x8072   /* There has been a change to the physical ComParams by another */
-                                         /* ComLogicalLink sharing the resource.                         */
-                                         /* Related to the ComLogicalLink Callback.                      */
+   PDU_INFO_MODULE_LIST_CHG   = 0x8070,  /* Module roster changed; refresh it via PDUGetModuleIds (system callback) */
+   PDU_INFO_RSC_LOCK_CHG      = 0x8071,  /* Lock state of a shared resource changed; query PDUGetResourceStatus (link callback) */
+   PDU_INFO_PHYS_COMPARAM_CHG = 0x8072  /* Another link altered physical parameters on the shared resource (link callback) */
 } T_PDU_INFO;
 
-// D-PDU API events
+// Event-availability codes
 typedef enum E_PDU_EVT_DATA
 {
-   PDU_EVT_DATA_AVAILABLE  = 0x0801,  /* This event indicates that there is event data available to be read by the Application. */
-                                      /* The data could be an error, status, or result item. */
-                                      /* The application must call PDUGetEventItem to retrieve the item. */
-   PDU_EVT_DATA_LOST       = 0x0802   /* This event indicates that the Com Logical Link has lost data due to a buffer (queue) overrun. */
-                                      /* No event data is stored in the event queue. */
-                                      /* This is for information only. */
+   PDU_EVT_DATA_AVAILABLE  = 0x0801,  /* Event pending for the application (error, status or result); fetch it with PDUGetEventItem */
+   PDU_EVT_DATA_LOST       = 0x0802  /* Link dropped event data through queue overflow; purely informational, data is gone */
 } T_PDU_EVT_DATA;
 
 
-// Reserved ID and handle values
-#define PDU_ID_UNDEF     0xFFFFFFFE  /* Undefined ID value. Used to indicate an ID value is undefined.*/
-#define PDU_HANDLE_UNDEF 0xFFFFFFFF  /* Undefined handle value. Used to indicate a Handle value is undefined.*/
+// Sentinel ID/handle values
+#define PDU_ID_UNDEF     0xFFFFFFFE  /* Marker for an unset identifier */
+#define PDU_HANDLE_UNDEF 0xFFFFFFFF  /* Marker for an unset handle */
 
-// IOCTL filter type values
+// Filter-behaviour codes
 typedef enum E_PDU_FILTER
 {
-   PDU_FLT_PASS       = 0x00000001, /* Allows matching messages into the receive event queue. For all protocols. */
-   PDU_FLT_BLOCK      = 0x00000002, /* Keeps matching messages out of the event queue. For all protocols. */
-   PDU_FLT_PASS_UUDT  = 0x00000011, /* Allows matching messages into the receive event queue which are of a UUDT type only. For ISO15765 only */
-   PDU_FLT_BLOCK_UUDT = 0x00000012  /* Keeps matching messages out of the event queue which are of a UUDT type only. For ISO15765 only */
+   PDU_FLT_PASS       = 0x00000001,  /* Admit matching frames to the receive queue (any protocol) */
+   PDU_FLT_BLOCK      = 0x00000002,  /* Reject matching frames from the receive queue (any protocol) */
+   PDU_FLT_PASS_UUDT  = 0x00000011,  /* Admit matching UUDT frames only (ISO 15765) */
+   PDU_FLT_BLOCK_UUDT = 0x00000012  /* Reject matching UUDT frames only (ISO 15765) */
 } T_PDU_FILTER;
 
-// IOCTL event queue mode type values
+// Event-queue sizing policies
 typedef enum E_PDU_QUEUE_MODE
 {
-   PDU_QUE_UNLIMITED  = 0x00000000, /* An attempt is made to allocate memory for every item being placed on the event queue. */
-                                    /* In Unlimited Mode, the QueueSize is ignored. (Default Mode for a ComLogicalLink) */
-   PDU_QUE_LIMITED    = 0x00000001, /* When the ComLogicalLink's event queue is full (i.e., maximum size has been reached), */
-                                    /* no new items are placed on the event queue.  The event items are discarded in this case. */
-   PDU_QUE_CIRCULAR   = 0x00000002  /* When the ComLogicalLink's event queue is full (i.e., maximum size has been reached), */
-                                    /* then the oldest event item in the queue is deleted so that the new event item can then */
-                                    /* be placed in the event queue. */
+   PDU_QUE_UNLIMITED  = 0x00000000,  /* Queue grows dynamically, ignoring QueueSize (the link default) */
+   PDU_QUE_LIMITED    = 0x00000001,  /* Once full, arrivals are dropped */
+   PDU_QUE_CIRCULAR   = 0x00000002  /* Once full, the oldest entry is evicted to make room */
 } T_PDU_QUEUE_MODE;
 
-// Definition of the ODX ComParam classes
+// ODX parameter categories
 typedef enum E_PDU_PC
 {
-   PDU_PC_TIMING       = 1,    // Message flow timing ComParams, e.g., inter-byte time or time between request and response.
-   PDU_PC_INIT         = 2,    // ComParams for initiation of communication e.g., trigger address or wakeup pattern. 
-   PDU_PC_COM          = 3,    // General communication ComParam.
-   PDU_PC_ERRHDL       = 4,    // ComParam defining the behaviour of the runtime system in case an error occurred, 
-                               // e.g., runtime system could either continue communication after a timeout 
-                               // was detected, or stop and reactivate.
-   PDU_PC_BUSTYPE      = 5,    // This is used to define a bustype specific ComParam (e.g., baudrate). 
-                               // Most of these ComParams affect the physical hardware. 
-                               // These ComParams can only be modified by the first Com Logical Link that acquired 
-                               // the physical resource (PDUCreateComLogicalLink()).  
-                               // When a second Com Logical Link is created for the same resource, 
-                               // these ComParams that were previously set by the initial 
-                               // Com Logical Link will be active for the new Com Logical Link. 
-   PDU_PC_UNIQUE_ID    = 6,    // This type of ComParam is used to indicate to both the ComLogicalLink and 
-                               // the Application that the information is used for protocol response handling 
-                               // from a physical or functional group of ECUs to uniquely define an ECU response.
-   PDU_PC_TESTER_PRESENT = 7   // This type of ComParam is used for tester present type of ComParams (CP_TesterPresentXXX).
-                               // Tester Present ComParams cannot be changed temporarily using the TempParamUpdate flag 
-                               // like other ComParams. Using this type of ComParam class enables an application and
-                               // database to properly configure and use Tester Present ComParams.
+   PDU_PC_TIMING       = 1,  // Timing parameters, e.g. gaps between bytes or request/response
+   PDU_PC_INIT         = 2,  // Parameters used to establish communication, e.g. wake-up or trigger values
+   PDU_PC_COM          = 3,  // Ordinary communication parameters
+   PDU_PC_ERRHDL       = 4,  // Behaviour on failure, e.g. continue after a timeout or tear down and restart
+   PDU_PC_BUSTYPE      = 5,  // Bus-specific parameters (e.g. bit rate); mostly hardware-affecting, mutable only by the first link owning the resource (PDUCreateComLogicalLink); later links on that resource inherit the first link's values
+   PDU_PC_UNIQUE_ID    = 6,  // Tags a response so it can be attributed to a particular (physical or functional) ECU
+   PDU_PC_TESTER_PRESENT = 7  // Tester-present parameters; exempt from temporary updates via TempParamUpdate, its own class lets apps/databases configure them distinctly
 } T_PDU_PC;
 
-// Definition of ODX ComParam data types 
+// ODX parameter value types
 typedef enum E_PDU_PT
 {
-   PDU_PT_UNUM8        = 0x00000101,   // Unsigned byte
-   PDU_PT_SNUM8        = 0x00000102,   // Signed byte
-   PDU_PT_UNUM16       = 0x00000103,   // Unsigned two bytes
-   PDU_PT_SNUM16       = 0x00000104,   // Signed two bytes
-   PDU_PT_UNUM32       = 0x00000105,   // Unsigned four bytes
-   PDU_PT_SNUM32       = 0x00000106,   // Signed four bytes
-   PDU_PT_BYTEFIELD    = 0x00000107,   // Structure contains an array of UNUM8 bytes with a maximum length and actual length fields. See B.2.3.1 ComParam BYTEFIELD data type for the definition.  
-   PDU_PT_STRUCTFIELD  = 0x00000108,   // Structure contains a void * pointer to an array of structures. The ComParamStructType item determines the type of structure to be typecasted onto the void * pointer.  This structure contains a field for maximum number of struct entries and the actual number of struct entries. B.2.3.2 ComParam STRUCTFIELD data type for the definition.
-   PDU_PT_LONGFIELD    = 0x00000109    // Structure contains an array of UNUM32 entries with a maximum length and actual length fields. See B.2.3.3 ComParam LONGFIELD Data Type for the definition.  
+   PDU_PT_UNUM8        = 0x00000101,  // Plain unsigned byte
+   PDU_PT_SNUM8        = 0x00000102,  // Plain signed byte
+   PDU_PT_UNUM16       = 0x00000103,  // Plain unsigned 16-bit value
+   PDU_PT_SNUM16       = 0x00000104,  // Plain signed 16-bit value
+   PDU_PT_UNUM32       = 0x00000105,  // Plain unsigned 32-bit value
+   PDU_PT_SNUM32       = 0x00000106,  // Plain signed 32-bit value
+   PDU_PT_BYTEFIELD    = 0x00000107,  // Byte-field value: UNUM8 array with capacity and current-length members (see B.2.3.1)
+   PDU_PT_STRUCTFIELD  = 0x00000108,  // Struct-field value: void* to an array of structs described by ComParamStructType, with capacity and current-count members (see B.2.3.2)
+   PDU_PT_LONGFIELD    = 0x00000109  // Long-field value: UNUM32 array with capacity and current-length members (see B.2.3.3)
 } T_PDU_PT;
 
-// Error handling return values
+// Return codes
 typedef enum E_PDU_ERROR
 {
-   PDU_STATUS_NOERROR              = 0x00000000,   /* No error for the function call */
-   PDU_ERR_FCT_FAILED              = 0x00000001,   /* Function call failed (generic failure) */
-   PDU_ERR_RESERVED_1              = 0x00000010,   /* Reserved by ISO22900-2 */
-   PDU_ERR_COMM_PC_TO_VCI_FAILED   = 0x00000011,   /* Communication between host and MVCI Protocol Module failed */
-   PDU_ERR_PDUAPI_NOT_CONSTRUCTED  = 0x00000020,   /* The D-PDU API has not yet been constructed */
-   PDU_ERR_SHARING_VIOLATION       = 0x00000021,   /* A PDUDestruct was not called before another PDUConstruct */
-   PDU_ERR_RESOURCE_BUSY           = 0x00000030,   /* The requested resource is already in use */
-   PDU_ERR_RESOURCE_TABLE_CHANGED  = 0x00000031,   /* Not used by the D-PDU API */
-   PDU_ERR_RESOURCE_ERROR          = 0x00000032,   /* Not used by the D-PDU API */
-   PDU_ERR_CLL_NOT_CONNECTED       = 0x00000040,   /* The ComLogicalLink cannot be in the PDU_CLLST_OFFLINE state to 
-                                                      perform the requested operation */
-   PDU_ERR_CLL_NOT_STARTED         = 0x00000041,   /* The ComLogicalLink must be in the PDU_CLLST_COMM_STARTED state 
-                                                      to perform the requested operation */
-   PDU_ERR_INVALID_PARAMETERS      = 0x00000050,   /* One or more of the parameters supplied in the function are 
-                                                      invalid */
-   PDU_ERR_INVALID_HANDLE          = 0x00000060,   /* One or more of the handles supplied in the function are invalid */
-   PDU_ERR_VALUE_NOT_SUPPORTED     = 0x00000061,   /* One of the option values in PDUConstruct is invalid */
-   PDU_ERR_ID_NOT_SUPPORTED        = 0x00000062,   /* IOCTL command id not supported by the implementation of the 
-                                                      D-PDU API */
-   PDU_ERR_COMPARAM_NOT_SUPPORTED  = 0x00000063,   /* ComParam id not supported by the implementation of the D-PDU API */
-   PDU_ERR_COMPARAM_LOCKED         = 0x00000064,   /* Physical ComParam cannot be changed because it is locked by 
-                                                      another ComLogicalLink */
-   PDU_ERR_TX_QUEUE_FULL           = 0x00000070,   /* The ComLogicalLink’s transmit queue is full; the ComPrimitive 
-                                                      could not be queued */
-   PDU_ERR_EVENT_QUEUE_EMPTY       = 0x00000071,   /* No more event items are available to be read from the requested 
-                                                      queue */
-   PDU_ERR_VOLTAGE_NOT_SUPPORTED   = 0x00000080,   /* The voltage value supplied in the IOCTL call is not supported by 
-                                                      the MVCI Protocol Module */
-   PDU_ERR_MUX_RSC_NOT_SUPPORTED   = 0x00000081,   /* The specified pin / resource are not supported by the MVCI Protocol 
-                                                      Module for the IOCTL call */
-   PDU_ERR_CABLE_UNKNOWN           = 0x00000082,   /* The cable attached to the MVCI Protocol Module is of an unknown 
-                                                      type */
-   PDU_ERR_NO_CABLE_DETECTED       = 0x00000083,   /* No cable is detected by the MVCI Protocol Module */
-   PDU_ERR_CLL_CONNECTED           = 0x00000084,   /* The ComLogicalLink is already in the PDU_CLLST_ONLINE state */
-   PDU_ERR_TEMPPARAM_NOT_ALLOWED   = 0x00000090,   /* Physical ComParams cannot be changed as a temporary ComParam */
-   PDU_ERR_RSC_LOCKED              = 0x000000A0,   /* The resource is already locked */
-   PDU_ERR_RSC_LOCKED_BY_OTHER_CLL = 0x000000A1,   /* The ComLogicalLink's resource is currently locked by another 
-                                                      ComLogicalLink */
-   PDU_ERR_RSC_NOT_LOCKED          = 0x000000A2,   /* The resource is already in the unlocked state */
-   PDU_ERR_MODULE_NOT_CONNECTED    = 0x000000A3,   /* The module is not in the PDU_MODST_READY state */
-   PDU_ERR_API_SW_OUT_OF_DATE      = 0x000000A4,   /* The API software is older than the MVCI Protocol Module Software */
-   PDU_ERR_MODULE_FW_OUT_OF_DATE   = 0x000000A5,   /* The MVCI Protocol Module software is older than the API software */
-   PDU_ERR_PIN_NOT_CONNECTED       = 0x000000A6,   /* The requested Pin is not routed by supported cable */
-   PDU_ERR_IP_PROTOCOL_NOT_SUPPORTED                     = 0x000000B0,  /* IP protocol is not supported: e.g. IPv6 used as protocolVersion, 
-                                                                           but OS doesn't support IPv6 (or it is disabled).*/
-   PDU_ERR_DOIP_ROUTING_ACTIVATION_FAILED                = 0x000000B1,  /* DoIP Routing activation failed */
-   PDU_ERR_DOIP_ROUTING_ACTIVATION_AUTHENTICATION_FAILED = 0x000000B2,  /* DoIP Routing activation denied due to missing authentication */
-   PDU_ERR_DOIP_AMBIGUOUS_LOGICAL_ADDRESS                = 0x000000B3   /* Denied to connect a DoIP LogicalLink with a logical address 
-							                                                      which is identical for multiple DoIP entities inside a DoIP MVCI module 
-	   					                                                      representing a collection of DoIP entities */
+   PDU_STATUS_NOERROR              = 0x00000000,  /* Call succeeded */
+   PDU_ERR_FCT_FAILED              = 0x00000001,  /* Generic call failure */
+   PDU_ERR_RESERVED_1              = 0x00000010,  /* Reserved in ISO 22900-2 */
+   PDU_ERR_COMM_PC_TO_VCI_FAILED   = 0x00000011,  /* Host-to-module communication broke down */
+   PDU_ERR_PDUAPI_NOT_CONSTRUCTED  = 0x00000020,  /* API not yet constructed */
+   PDU_ERR_SHARING_VIOLATION       = 0x00000021,  /* A second construct was attempted without destructing first */
+   PDU_ERR_RESOURCE_BUSY           = 0x00000030,  /* Resource already taken */
+   PDU_ERR_RESOURCE_TABLE_CHANGED  = 0x00000031,  /* Unused by this API */
+   PDU_ERR_RESOURCE_ERROR          = 0x00000032,  /* Unused by this API */
+   PDU_ERR_CLL_NOT_CONNECTED       = 0x00000040,  /* Link must not be offline for this operation */
+   PDU_ERR_CLL_NOT_STARTED         = 0x00000041,  /* Link must have started communication for this operation */
+   PDU_ERR_INVALID_PARAMETERS      = 0x00000050,  /* Bad argument supplied */
+   PDU_ERR_INVALID_HANDLE          = 0x00000060,  /* Bad handle supplied */
+   PDU_ERR_VALUE_NOT_SUPPORTED     = 0x00000061,  /* Unsupported option passed to PDUConstruct */
+   PDU_ERR_ID_NOT_SUPPORTED        = 0x00000062,  /* Unsupported IOCTL identifier for this implementation */
+   PDU_ERR_COMPARAM_NOT_SUPPORTED  = 0x00000063,  /* Unsupported ComParam identifier */
+   PDU_ERR_COMPARAM_LOCKED         = 0x00000064,  /* Physical parameter locked by another link */
+   PDU_ERR_TX_QUEUE_FULL           = 0x00000070,  /* Transmit queue full; primitive could not be queued */
+   PDU_ERR_EVENT_QUEUE_EMPTY       = 0x00000071,  /* Event queue drained; nothing left to fetch */
+   PDU_ERR_VOLTAGE_NOT_SUPPORTED   = 0x00000080,  /* Voltage value rejected by the module */
+   PDU_ERR_MUX_RSC_NOT_SUPPORTED   = 0x00000081,  /* Pin/resource combination rejected by the module */
+   PDU_ERR_CABLE_UNKNOWN           = 0x00000082,  /* Attached cable type unrecognised */
+   PDU_ERR_NO_CABLE_DETECTED       = 0x00000083,  /* No cable sensed */
+   PDU_ERR_CLL_CONNECTED           = 0x00000084,  /* Link already online */
+   PDU_ERR_TEMPPARAM_NOT_ALLOWED   = 0x00000090,  /* Temporary change of physical parameters not permitted */
+   PDU_ERR_RSC_LOCKED              = 0x000000A0,  /* Resource already locked */
+   PDU_ERR_RSC_LOCKED_BY_OTHER_CLL = 0x000000A1,  /* Resource locked by a different link */
+   PDU_ERR_RSC_NOT_LOCKED          = 0x000000A2,  /* Resource currently unlocked */
+   PDU_ERR_MODULE_NOT_CONNECTED    = 0x000000A3,  /* Module not in ready state */
+   PDU_ERR_API_SW_OUT_OF_DATE      = 0x000000A4,  /* API software lags the module software */
+   PDU_ERR_MODULE_FW_OUT_OF_DATE   = 0x000000A5,  /* Module software lags the API software */
+   PDU_ERR_PIN_NOT_CONNECTED       = 0x000000A6,  /* Pin not wired through the cable in use */
+   PDU_ERR_IP_PROTOCOL_NOT_SUPPORTED                     = 0x000000B0,  /* IP flavour unsupported, e.g. IPv6 requested where the OS lacks/disables it */
+   PDU_ERR_DOIP_ROUTING_ACTIVATION_FAILED                = 0x000000B1,  /* DoIP routing activation failed */
+   PDU_ERR_DOIP_ROUTING_ACTIVATION_AUTHENTICATION_FAILED = 0x000000B2,  /* Activation refused for lack of authentication */
+   PDU_ERR_DOIP_AMBIGUOUS_LOGICAL_ADDRESS                = 0x000000B3  /* Logical address shared by several DoIP entities inside one module, so the link cannot be opened unambiguously */
 } T_PDU_ERROR;
 
 #define PDU_CLLHDL_LICENSE_CHECK_FAILED 0x80000000
 
 typedef enum E_PDU_ERR_EVT
 {
-   PDU_ERR_EVT_NOERROR              = 0x00000000,  /* No Error. Event type only returned on a PDUGetLastError if there were 
-                                                      no previous errors for the requested handle */
-   PDU_ERR_EVT_FRAME_STRUCT         = 0x00000100,  /* CLL/CoP Error: The structure of the received protocol frame is 
-                                                      incorrect (e.g. wrong frame number, missing FC...). */
-   PDU_ERR_EVT_TX_ERROR             = 0x00000101,  /* CLL/CoP Error: Error encountered during tramsmit of a ComPrimitive 
-                                                      PDU */
-   PDU_ERR_EVT_TESTER_PRESENT_ERROR = 0x00000102,  /* CLL/CoP Error: Error encountered in transmitting a Tester Present
-                                                      message or in receiving an expected response to a Tester Present
-                                                      message. */
-   PDU_ERR_EVT_RSC_LOCKED           = 0x00000109,  /* CLL Error: A physical ComParam was not set because of a physical 
-                                                      ComParam lock. */
-   PDU_ERR_EVT_RX_TIMEOUT           = 0x00000103,  /* CLL/CoP Error: Receive timer (e.g. P2Max) expired with no expected
-                                                      responses received from the vehicle. */
-   PDU_ERR_EVT_RX_ERROR             = 0x00000104,  /* CLL/CoP Error: Error encountered in receiving a mesage from the
-                                                      vehicle bus (e.g. checksum error ...). */
-   PDU_ERR_EVT_PROT_ERR             = 0x00000105,  /* CLL/CoP Error: Protocol error encountered during handling of a
-                                                      ComPrimitive (e.g. if the protocol cannot handle the length of a
-                                                      ComPrimitive. */
-   PDU_ERR_EVT_LOST_COMM_TO_VCI     = 0x00000106,  /* Module Error: Communication to a MVCI protocol module has been lost. */
-   PDU_ERR_EVT_VCI_HARDWARE_FAULT   = 0x00000107,  /* Module Error: The MVCI protocol module has detected a hardware error. */
-   PDU_ERR_EVT_INIT_ERROR           = 0x00000108   /* CLL/CoP Error: A failure occurred during a protocol initialization 
-                                                      sequence. */
+   PDU_ERR_EVT_NOERROR              = 0x00000000,  /* No prior error for this handle (PDUGetLastError case) */
+   PDU_ERR_EVT_FRAME_STRUCT         = 0x00000100,  /* Incoming protocol frame malformed, e.g. bad frame numbering or missing flow control */
+   PDU_ERR_EVT_TX_ERROR             = 0x00000101,  /* Failure while transmitting a primitive's PDU */
+   PDU_ERR_EVT_TESTER_PRESENT_ERROR = 0x00000102,  /* Tester-present send failed, or its expected reply never arrived */
+   PDU_ERR_EVT_RSC_LOCKED           = 0x00000109,  /* Physical parameter skipped because of a physical lock */
+   PDU_ERR_EVT_RX_TIMEOUT           = 0x00000103,  /* Response timer (such as P2Max) elapsed with nothing received */
+   PDU_ERR_EVT_RX_ERROR             = 0x00000104,  /* Bus-level receive trouble, e.g. checksum mismatch */
+   PDU_ERR_EVT_PROT_ERR             = 0x00000105,  /* Protocol layer could not process the primitive, e.g. its length */
+   PDU_ERR_EVT_LOST_COMM_TO_VCI     = 0x00000106,  /* Module unreachable */
+   PDU_ERR_EVT_VCI_HARDWARE_FAULT   = 0x00000107,  /* Module reported a hardware fault */
+   PDU_ERR_EVT_INIT_ERROR           = 0x00000108  /* Protocol bring-up sequence failed */
 } T_PDU_ERR_EVT;
 
-//************************* API data structures: *************************
+// ---- API data structures ----
 
 typedef struct
 {
-  UNUM32  ParamMaxLen;        /* Contains the maximum number of bytes, the ComParam can contain in pDataArray. 
-                                 This is also the amount of memory the D-PDU API allocates prior to a call of
-                                 PDUGetComParam. */
-  UNUM32  ParamActLen;        /* Contains the actual number of UNUM8 bytes in pDataArray */
-  UNUM8   *pDataArray;        /* Pointer to an array of UNUM8 values */
+  UNUM32  ParamMaxLen;  /* Capacity of pDataArray in bytes; also the storage reserved before PDUGetComParam */
+  UNUM32  ParamActLen;  /* Bytes currently valid in pDataArray */
+  UNUM8   *pDataArray;  /* Byte-array storage */
 } PDU_PARAM_BYTEFIELD_DATA;
 
 typedef enum E_PDU_CPST
 {
-   PDU_CPST_SESSION_TIMING  = 0x00000001,   /* See ComParam struct type PDU_PARAM_STRUCT_SESS_TIMING */
-   PDU_CPST_ACCESS_TIMING   = 0x00000002    /* See ComParam struct type PDU_PARAM_STRUCT_ACCESS_TIMING */
+   PDU_CPST_SESSION_TIMING  = 0x00000001,  /* Session-timing struct kind */
+   PDU_CPST_ACCESS_TIMING   = 0x00000002  /* Access-timing struct kind */
 } T_PDU_CPST;
 
 typedef struct
 {
-   T_PDU_CPST ComParamStructType;  /* type of ComParam Structure being used. */
-   UNUM32     ParamMaxEntries;     /* Contains the maximum number of struct entries the ComParam can contain in
-                                      pStructArray. This is also the amount of memory the D-PDU API allocates prior to
-                                      a call of PDUGetComParam. The value of this element is given in the MDF file by
-                                      the entry MAX_VALUE of the corresponding COMPARAM_REF */
-   UNUM32     ParamActEntries;     /* Contains the actual number of struct entries in pStructArray. The value range of
-                                      this element must be between the MDF file entries MIN_VALUE and
-                                      MAX_VALUE of the corresponding COMPARAM_REF */
-   void*      pStructArray;        /* Pointer to an array of structs (typecasted to the ComParamStructType) */
+   T_PDU_CPST ComParamStructType;  /* Which struct layout pStructArray holds */
+   UNUM32     ParamMaxEntries;  /* Capacity of pStructArray; storage reserved before PDUGetComParam; bounded by the MDF COMPARAM_REF MAX_VALUE */
+   UNUM32     ParamActEntries;  /* Entries currently valid in pStructArray (within the MDF MIN_VALUE..MAX_VALUE range) */
+   void*      pStructArray;  /* Struct array, interpreted per ComParamStructType */
 } PDU_PARAM_STRUCTFIELD_DATA;
 
 typedef struct
 {
-   UNUM16   session;       /* Session number, for the diagnostic session of ISO 15765-3 */
-   UNUM8    P2Max_high;    /* 1ms resolution, default P2Can_Server_max timing supported by the
-                              server for the activated diagnostic session. Used for ComParam CP_P2Max. */
-   UNUM8    P2Max_low;     /* 1ms resolution. Used for ComParam CP_P2Min. */
-   UNUM8    P2Star_high;   /* 10ms resolution. Enhanced (NRC 78hex) P2Can_Server_max supported by the
-                              server for the activated diagnostic session. Used for ComParam CP_P2Star */
-   UNUM8    P2Star_low;    /* 10ms resolution. Used for internal ECU use only. */
+   UNUM16   session;  /* Diagnostic session index (ISO 15765-3) */
+   UNUM8    P2Max_high;  /* High byte of the server P2 maximum for the active session, 1 ms units (CP_P2Max) */
+   UNUM8    P2Max_low;  /* 1 ms units; part of CP_P2Min */
+   UNUM8    P2Star_high;  /* High byte of the extended (NRC 0x78) server P2 maximum, 10 ms units (CP_P2Star) */
+   UNUM8    P2Star_low;  /* 10 ms units; ECU-internal */
 } PDU_PARAM_STRUCT_SESS_TIMING;
 
 typedef struct
 {
-   UNUM8    P2Min;         /* 0.5ms resolution. Minimum time between tester request and ECU response(s). Used
-                              for ComParam_P2Min */
-   UNUM8    P2Max;         /* Resolution see table 5 of ISO14230-2. Maximum time between tester request and ECU
-                              response(s). User for ComParam CP_P2Max */
-   UNUM8    P3Min;         /* 0.5ms resolution. Minimum time between end of ECU responses and start of new
-                              tester request. User for ComParam CP_P3Min */
-   UNUM8    P3Max;         /* 250ms resolution. Maximum time between ECU responses and start of new tester
-                              request used for ComParam CP_P3Max_Ecu or CP_P2Star for the tester */
-   UNUM8    P4Min;         /* 0.5ms resolution. Minimum inter byte time for tester request. Use for ComParam
-                              CP_P4Min */
-   UNUM8    TimingSet;     /* Set number allowing multiple parameters (ex: default, normal) */
+   UNUM8    P2Min;  /* Shortest request-to-response gap, 0.5 ms units (CP_P2Min) */
+   UNUM8    P2Max;  /* Longest request-to-response gap; granularity per ISO 14230-2 table 5 (CP_P2Max) */
+   UNUM8    P3Min;  /* Shortest gap from reply end to next request, 0.5 ms units (CP_P3Min) */
+   UNUM8    P3Max;  /* Longest such gap, 250 ms units (CP_P3Max_Ecu / tester CP_P2Star) */
+   UNUM8    P4Min;  /* Shortest inter-byte gap in a request, 0.5 ms units (CP_P4Min) */
+   UNUM8    TimingSet;  /* Timing-set selector for holding several parameter sets */
 } PDU_PARAM_STRUCT_ACCESS_TIMING;
 
 typedef struct
 {
-   UNUM32   ParamMaxLen;   /* Contains the maximum number of bytes the ComParam can contain in
-                              pDataArray. This is also the amount of memory the D-PDU API allocates prior to a
-                              call of PDUGetComParam. */
-   UNUM32   ParamActLen;   /* Contains the actual number of UNUM32 entries in pDataArray */
-   UNUM32   *pDataArray;   /* Pointer to an array of UNUM32 values */
+   UNUM32   ParamMaxLen;  /* Capacity of pDataArray in bytes; storage reserved before PDUGetComParam */
+   UNUM32   ParamActLen;  /* UNUM32 entries currently valid in pDataArray */
+   UNUM32   *pDataArray;  /* 32-bit-word array storage */
 } PDU_PARAM_LONGFIELD_DATA;
 
-// Generic Item for type evaluation and casting
-// This is a generic item used for casting to item specific structures. PDU_ITEM is used in the function PDUDestroyItem.
+// Umbrella type: cast to the concrete item layout; used by PDUDestroyItem
 typedef struct {
-   T_PDU_IT ItemType;         /* See section D-PDU API item type values */
+   T_PDU_IT ItemType;  /* Item-kind discriminator (see the item-type codes above) */
 } PDU_ITEM;
 
-// Item for Generic IOCTL data item type 
-// This is a generic IOTCL data item is used for casting to specific IOCTL type structures
-// PDU_DATA_ITEM is used in the function PDUIoctl.
+// Umbrella for IOCTL payloads: cast pData to the IOCTL-specific layout; used by PDUIoctl
 typedef struct {
-   T_PDU_IT ItemType;         /* value= one of the IOCTL constants from Table D.1.1 (e.g., PDU_IT_IO_UNUM32)*/
-   void *pData;               /* holds the data pointer to the specific IOCTL data structure */
+   T_PDU_IT ItemType;  /* IOCTL code, one of the PDU_IT_IO_* values (Table D.1.1) */
+   void *pData;  /* Address of the IOCTL-specific payload */
 } PDU_DATA_ITEM;
 
-// IOCTL programming voltage structure (PDU_IT_IO_PROG_VOLTAGE)
+// Programming-voltage payload (PDU_IT_IO_PROG_VOLTAGE)
 typedef struct {
-   UNUM32 ProgVoltage_mv;     /* programming voltage in mv */
-   UNUM32 PinOnDLC;           /* pin number on Data Link Connector */
+   UNUM32 ProgVoltage_mv;  /* Voltage level, millivolts */
+   UNUM32 PinOnDLC;  /* DLC pin carrying the voltage */
 } PDU_IO_PROG_VOLTAGE_DATA;
 
-// IOCTL byte array structure (PDU_IT_IO_BYTEARRAY)
+// Byte-buffer payload (PDU_IT_IO_BYTEARRAY)
 typedef struct {
-   UNUM32   DataSize;         /* number of bytes in the data array */
-   UNUM8   *pData;            /* pointer to the data array */
+   UNUM32   DataSize;  /* Buffer length */
+   UNUM8   *pData;  /* Buffer itself */
 } PDU_IO_BYTEARRAY_DATA;
 
-// IOCTL filter data structure
+// Single receive-filter definition
 typedef struct {
-   T_PDU_FILTER FilterType;        /* type of filter being configured. See IOCTL filter type values */
-   UNUM32 FilterNumber;            /* Filter Number. Used to replace filters and stop filters. Range=[1-64] */
-   UNUM32 FilterCompareSize;       /* Number of bytes used out of each of the filter messages arrays. Range=[1-12] */
-   UNUM8 FilterMaskMessage[12];    /* (Mask message to be ANDed to each incoming message).) */
-                                   /* When using the CAN protocol, setting the first 4 bytes of FilterMaskMessage to 0xFF */
-                                   /* makes the filter specific to one CAN ID. */
-                                   /* Using other values, allows for the reception or blocking of multiple CAN identifiers.*/ 
-   UNUM8 FilterPatternMessage[12]; /* (Pattern message to be compared to the incoming message after the FilterMaskMessage has been applied). */
-                                   /* If the result matches this pattern message and the FilterType is PASS_FILTER, */
-                                   /* then the incoming message will be processed for further reception (otherwise it will be discarded). */
-                                   /* If the result matches this pattern message and the FilterType is BLOCK_FILTER, */
-                                   /* then the incoming message will be discarded (otherwise it will be processed for further reception). */
-                                   /* Message bytes in the received message that are beyond the DataSize of the pattern message */
-                                   /* will be treated as 'don’t care'.*/
+   T_PDU_FILTER FilterType;  /* Pass/block behaviour (see filter codes above) */
+   UNUM32 FilterNumber;  /* Filter slot 1..64; identifies a filter for replacement/removal */
+   UNUM32 FilterCompareSize;  /* Bytes of each message consulted, 1..12 */
+   UNUM8 FilterMaskMessage[12];  /* Mask ANDed bitwise into every incoming frame; with CAN, 0xFF in the first four bytes pins the filter to one CAN ID, other masks admit/block groups of IDs */
+   UNUM8 FilterPatternMessage[12];  /* Pattern compared against the masked frame; a match admits it for PASS or drops it for BLOCK (other outcomes invert), and received bytes beyond this pattern's length are don't-care */
 } PDU_IO_FILTER_DATA;
 
-// IOCTL filter list structure (PDU_IT_IO_FILTER)
+// Filter list payload (PDU_IT_IO_FILTER)
 typedef struct {
-   UNUM32 NumFilterEntries;           /* number of Filter entries in the filter list array */ 
-   PDU_IO_FILTER_DATA *pFilterData;   /* pointer to an array of filter data */
+   UNUM32 NumFilterEntries;  /* Entries in the filter array */
+   PDU_IO_FILTER_DATA *pFilterData;  /* Filter array */
 } PDU_IO_FILTER_LIST;
 
-// IOCTL event queue property structure (PDU_IT_IO_EVENT_QUEUE_PROPERTY)
+// Event-queue payload (PDU_IT_IO_EVENT_QUEUE_PROPERTY)
 typedef struct {
-   UNUM32 QueueSize;                   /* maximum size of event queue */
-   T_PDU_QUEUE_MODE QueueMode;         /* Queue mode. See IOCTL event queue mode type values */
+   UNUM32 QueueSize;  /* Queue capacity */
+   T_PDU_QUEUE_MODE QueueMode;  /* Sizing policy (see queue-mode codes above) */
 } PDU_IO_EVENT_QUEUE_PROPERTY_DATA;
 
-// Item for resource status information (via used by PDUGetResourceStatus)
+// Resource-state record (consumed by PDUGetResourceStatus)
 typedef struct {
-   UNUM32   hMod;                      /* Handle of a MVCI Protocol Module (IN parameter) */ 
-   UNUM32   ResourceId;                /* Resource ID (IN parameter) */
-   UNUM32   ResourceStatus;            /* Resource Information Status (OUT Parameter): (See D.1.8 for specfic values.) */
+   UNUM32   hMod;  /* Module handle (input) */
+   UNUM32   ResourceId;  /* Resource identifier (input) */
+   UNUM32   ResourceStatus;  /* State result (output; values per D.1.8) */
 } PDU_RSC_STATUS_DATA;
 
 typedef struct {
-   T_PDU_IT ItemType;                        /* value= PDU_IT_RSC_STATUS (IN parameter)*/
-   UNUM32  NumEntries;                       /* (IN Parameter) = number of entries in pResourceStatusData array. */
-   PDU_RSC_STATUS_DATA *pResourceStatusData; /* array to contain resource status (IN Parameter)*/
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_RSC_STATUS (input) */
+   UNUM32  NumEntries;  /* Array capacity (input) */
+   PDU_RSC_STATUS_DATA *pResourceStatusData;  /* Output array for resource states (input buffer) */
 } PDU_RSC_STATUS_ITEM;
 
-// Item for ComParam data (used by PDUGetComParam, PDUSetComParam)
+// Parameter item (PDUGetComParam / PDUSetComParam)
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_PARAM */
-   UNUM32   ComParamId;                /* ComParam Id.  Value from MDF of MVCI Protocol Module */
-   T_PDU_PT ComParamDataType;          /* Defines the data type of the ComParam See section B.2.3 ComParam data type */
-   T_PDU_PC ComParamClass;             /* ComParam Class type.  The class type is used by the D-PDU API for special ComParam handling cases. (BusType (physical ComParams) and Unique ID ComParams)). See section B.2.2 */
-   void   *pComParamData;              /* pointer to ComParam data of type ComParamDataType */
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_PARAM */
+   UNUM32   ComParamId;  /* Parameter identifier from the module's MDF */
+   T_PDU_PT ComParamDataType;  /* Parameter value kind (see B.2.3) */
+   T_PDU_PC ComParamClass;  /* Parameter category; bus-type and unique-ID parameters get special handling (see B.2.2) */
+   void   *pComParamData;  /* Value storage, laid out per ComParamDataType */
 } PDU_PARAM_ITEM;
 
-// Item for module identification (used by PDUGetModuleIds)
+// Module-identification record (PDUGetModuleIds)
 typedef struct {
-   UNUM32   ModuleTypeId;              /* MVCI Protocol ModuleTypeId */
-   UNUM32   hMod;                      /* handle of MVCI Protocol Module assigned by D-PDU API */
-   CHAR8   *pVendorModuleName;         /* Vendor specific information string for the unique module identification. */
-                                       /* E.g. Module serial number or Module friendly name */
-   CHAR8   *pVendorAdditionalInfo;     /* Vendor specific additional information string */
-   T_PDU_STATUS ModuleStatus;          /* Status of MVCI Protocol Module detected by D-PDU API session*/
+   UNUM32   ModuleTypeId;  /* Module type identifier */
+   UNUM32   hMod;  /* Session-assigned module handle */
+   CHAR8   *pVendorModuleName;  /* Vendor label uniquely naming the module, e.g. serial number or friendly name */
+   CHAR8   *pVendorAdditionalInfo;  /* Further vendor-supplied text */
+   T_PDU_STATUS ModuleStatus;  /* Module state as seen by this session */
 } PDU_MODULE_DATA;
 
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_MODULE_ID */
-   UNUM32   NumEntries;                /* number of entries written to the pModuleData array */
-   PDU_MODULE_DATA *pModuleData;       /* pointer to array containing module types and module handles */
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_MODULE_ID */
+   UNUM32   NumEntries;  /* Entries filled into pModuleData */
+   PDU_MODULE_DATA *pModuleData;  /* Module-record array */
 } PDU_MODULE_ITEM;
 
-// Items for resource identification (used by PDUGetResourceIds)
+// Resource-id results (PDUGetResourceIds)
 typedef struct {
-   UNUM32 hMod;                        /* MVCI Protocol Module Handle */
-   UNUM32 NumIds;                      /* number of resources that match PDU_RSC_DATA */
-   UNUM32 *pResourceIdArray;           /* pointer to a list of resource ids */
+   UNUM32 hMod;  /* Module handle */
+   UNUM32 NumIds;  /* Count of resources matching PDU_RSC_DATA */
+   UNUM32 *pResourceIdArray;  /* Identifier array */
 } PDU_RSC_ID_ITEM_DATA;
 
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_RSC_ID (IN parameter)*/
-   UNUM32   NumModules;                /* number of entries in pResourceIdDataArray. */
-   PDU_RSC_ID_ITEM_DATA *pResourceIdDataArray; /* pointer to an array of resource Id Item Data */
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_RSC_ID (input) */
+   UNUM32   NumModules;  /* Entries in pResourceIdDataArray */
+   PDU_RSC_ID_ITEM_DATA *pResourceIdDataArray;  /* Per-module resource-id records */
 } PDU_RSC_ID_ITEM;
 
-// Structure for resource data (used by PDUGetResourceIds and PDUCreateComLogicalLink)
+// Resource descriptor (PDUGetResourceIds, PDUCreateComLogicalLink)
 typedef struct {
-   UNUM32   DLCPinNumber;              /* Pin number on DLC */
-   UNUM32   DLCPinTypeId;              /* Pin ID */
+   UNUM32   DLCPinNumber;  /* DLC pin number */
+   UNUM32   DLCPinTypeId;  /* DLC pin identifier */
 } PDU_PIN_DATA;
 
 typedef struct {
-   UNUM32   BusTypeId;                 /* Bus Type Id (IN parameter) */
-   UNUM32   ProtocolId;                /* Protocol Id (IN parameter) */
-   UNUM32   NumPinData;                /* Number of items in the following array */
-   PDU_PIN_DATA *pDLCPinData;         /* Pointer to array of PDU_PIN_DATA structures*/
+   UNUM32   BusTypeId;  /* Bus-type identifier (input) */
+   UNUM32   ProtocolId;  /* Protocol identifier (input) */
+   UNUM32   NumPinData;  /* Entries in the pin array below */
+   PDU_PIN_DATA *pDLCPinData;  /* Pin-record array */
 } PDU_RSC_DATA;
 
-// Item for conflicting resources (used by PDUGetConflictingResources)
+// Conflicting-resource records (PDUGetConflictingResources)
 typedef struct {
-   UNUM32   hMod;                      /* Handle of the MVCI Protocol Module with conflict*/ 
-   UNUM32   ResourceId;                /* Conflicting Resource ID */
+   UNUM32   hMod;  /* Module owning the conflicting resource */
+   UNUM32   ResourceId;  /* Conflicting resource identifier */
 } PDU_RSC_CONFLICT_DATA;
 
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_RSC_CONFLICT */
-   UNUM32   NumEntries;                /* number of entries written to pRscConflictData*/
-   PDU_RSC_CONFLICT_DATA *pRscConflictData;  /* pointer to array of PDU_RSC_CONFLICT_DATA*/
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_RSC_CONFLICT */
+   UNUM32   NumEntries;  /* Entries written to pRscConflictData */
+   PDU_RSC_CONFLICT_DATA *pRscConflictData;  /* Conflict-record array */
 } PDU_RSC_CONFLICT_ITEM;
 
-// Items for unique response identification (used by PDUGetUniqueRespIdTable and PDUSetUniqueRespIdTable)
+// Unique-response table (PDUGetUniqueRespIdTable / PDUSetUniqueRespIdTable)
 typedef struct {
-   UNUM32 UniqueRespIdentifier;        /* filled out by Application */
-   UNUM32 NumParamItems;               /* number of ComParams for the Unique Identifier */
-   PDU_PARAM_ITEM *pParams;            /* pointer to array of ComParam items to uniquely define a ECU response.  The list is protocol specific */
+   UNUM32 UniqueRespIdentifier;  /* Supplied by the application */
+   UNUM32 NumParamItems;  /* Parameters defining this identifier */
+   PDU_PARAM_ITEM *pParams;  /* Parameter list identifying one ECU response; contents are protocol-specific */
 } PDU_ECU_UNIQUE_RESP_DATA;
 
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_UNIQUE_RESP_ID_TABLE */
-   UNUM32 NumEntries;                  /* number of entries in the table */
-   PDU_ECU_UNIQUE_RESP_DATA *pUniqueData; /* pointer to array of table entries for each ECU response */
+   T_PDU_IT ItemType;  /* Discriminator: PDU_IT_UNIQUE_RESP_ID_TABLE */
+   UNUM32 NumEntries;  /* Table entries */
+   PDU_ECU_UNIQUE_RESP_DATA *pUniqueData;  /* Per-response table entries */
 } PDU_UNIQUE_RESP_ID_TABLE_ITEM;
 
-// Item for event notification
+// Event notification envelope
 typedef struct {
-   T_PDU_IT ItemType;                  /* value= PDU_IT_RESULT or PDU_IT_STATUS or PDU_IT_ERROR or PDU_IT_INFO*/
-   UNUM32 hCop;                        /* If item is from a ComPrimitive then the hCop contains the valid ComPrimitive handle, */
-                                       /* else it contains PDU_HANDLE_UNDEF */
-   void* pCoPTag;                      /* ComPrimitive Tag. Should be ignored if hCop = PDU_HANDLE_UNDEF*/
-   UNUM32 Timestamp;                   /* Timestamp in microseconds*/
-   void* pData;                        /* points to the data for the specified Item Type. See section 11.1.4.11.1 to 11.1.4.11.4 */
+   T_PDU_IT ItemType;  /* One of PDU_IT_RESULT / PDU_IT_STATUS / PDU_IT_ERROR / PDU_IT_INFO */
+   UNUM32 hCop;  /* Originating primitive handle, or PDU_HANDLE_UNDEF when not from a primitive */
+   void* pCoPTag;  /* Primitive tag; meaningless when hCop is PDU_HANDLE_UNDEF */
+   UNUM32 Timestamp;  /* Event time, microseconds */
+   void* pData;  /* Payload laid out per ItemType (see 11.1.4.11.1-11.1.4.11.4) */
 } PDU_EVENT_ITEM;
 
-// Asynchronous status change notification for PDU_IT_STATUS Item.
-typedef T_PDU_STATUS PDU_STATUS_DATA;  /* Status code information. See section D.1.4 to D.1.6*/
+// Status-change notice carried by PDU_IT_STATUS items
+typedef T_PDU_STATUS PDU_STATUS_DATA;  /* Status value (sections D.1.4-D.1.6) */
 
-// Asynchronous event information notification for PDU_IT_INFO Item.
+// Information notice carried by PDU_IT_INFO items
 typedef struct {
-   T_PDU_INFO InfoCode;                /* Information code. See Table D.7 - Information event values   */
-   UNUM32 ExtraInfoData;               /* Optional additional information */
+   T_PDU_INFO InfoCode;  /* Information code (Table D.7) */
+   UNUM32 ExtraInfoData;  /* Optional supplementary value */
 } PDU_INFO_DATA;
 
-// Asynchronous error notification structure for the PDU_IT_ERROR Item.
+// Error notice carried by PDU_IT_ERROR items
 typedef struct {
-   T_PDU_ERR_EVT ErrorCodeId;          /* error code, binary information. */
-   UNUM32 ExtraErrorInfoId;            /* Optional additional error information, text translation via MDF file.  
-                                          Binary Information, 0 indicates no additional error information
-                                          See section Table D.18 - Event error and examples for additional error codes */
+   T_PDU_ERR_EVT ErrorCodeId;  /* Binary error identifier */
+   UNUM32 ExtraErrorInfoId;  /* Optional extra detail, rendered as text via the MDF; zero means none (Table D.18) */
 } PDU_ERROR_DATA;
 
-// Structure for extra result data information
+// Extra bytes attached to a result (header/footer)
 typedef struct {
-   UNUM32 NumHeaderBytes;              /* Number of header bytes contained in pHeaderBytes array. */
-   UNUM32 NumFooterBytes;              /* Number of footer bytes contained in pFooterBytes array. (SAE J1850 PWM) Start position of extra data in received message (for example, IFR) or ISO14230 checksum.) When no extra data bytes are present in the message, NumFooterBytes shall be set to zero. */
-   UNUM8* pHeaderBytes;                /* Reference pointer to Response PDU Header bytes, NULL if NumHeaderBytes = 0 */
-   UNUM8* pFooterBytes;                /* Reference pointer to Response PDU Footer bytes, NULL if NumFooterBytes = 0 */
+   UNUM32 NumHeaderBytes;  /* Header bytes present in pHeaderBytes */
+   UNUM32 NumFooterBytes;  /* Footer bytes present in pFooterBytes (e.g. J1850 PWM framing start or ISO 14230 checksum position); zero when the message carries no extra bytes */
+   UNUM8* pHeaderBytes;  /* Response header bytes; NULL when NumHeaderBytes is zero */
+   UNUM8* pFooterBytes;  /* Response footer bytes; NULL when NumFooterBytes is zero */
 } PDU_EXTRA_INFO;
 
-// Structure for flag data 
+// Byte-flag bundle
 typedef struct {
-   UNUM32 NumFlagBytes;                /* number of bytes in pFlagData array*/
-   UNUM8 *pFlagData;                   /* Pointer to flag bytes used for TxFlag, RxFlag, and CllCreateFlag.  See section D.2 Flag definitions */
+   UNUM32 NumFlagBytes;  /* Flag bytes in pFlagData */
+   UNUM8 *pFlagData;  /* Flags for TxFlag, RxFlag and CllCreateFlag (section D.2) */
 } PDU_FLAG_DATA;
 
-// Asynchronous result notification structure (received data) for the PDU_IT_RESULT Item.
+// Received-data notice carried by PDU_IT_RESULT items
 typedef struct {
-   PDU_FLAG_DATA RxFlag;               /* Receive message status. See RxFlag definition.*/
-   UNUM32    UniqueRespIdentifier;     /* ECU response unique identifier */
-   UNUM32    AcceptanceId;             /* Acceptance Id value from ComPrimitive Expected Response Structure. */
-                                       /* If multiple expected response entries match the response payload data, */
-                                       /* then the first matching expected response id found in the array of expected */
-                                       /* responses is used. (I.e. acceptance filtering is carried out in the sequence */
-                                       /* of the expected responses as they appear in the array of expected responses. */
-                                       /* Thus, an expected response with the lowest array index has the highest priority.)*/
-	PDU_FLAG_DATA  TimestampFlags;	   /* Bitoriented Timestamp Indicator flag (See sections Structure for flag data and TimestampFlag definition).  If the flag data is 0, then the following timestamp information is not valid.*/
-	UNUM32 	TxMsgDoneTimestamp;	      /* Transmit Message done Timestamp in microseconds*/
-	UNUM32 	StartMsgTimestamp;		   /* Start Message Timestamp in microseconds*/
-   PDU_EXTRA_INFO *pExtraInfo;         /* If NULL, no extra information is attached to the response structure. */
-                                       /* This feature is enabled by setting the ENABLE_EXTRA_INFO bit in the TxFlag for */
-                                       /* the ComPrimitive (See TxFlag definition section)*/
-   UNUM32    NumDataBytes;             /* Data size in bytes, if RawMode then the data includes header bytes, checksum, */
-                                       /* message data bytes (pDataBytes), and extra data, if any.*/   
-   UNUM8    *pDataBytes;               /* Reference pointer to D-PDU API memory that contains PDU Payload data. */
-                                       /* In non-Raw mode this data contains no header bytes, CAN Ids, or checksum information. */
-                                       /* In RawMode, this data will contain the exact data received from the ECU. */
-                                       /* For ISO 15765, ISO11898 and SAE J1939, the first 4 bytes are the */
-                                       /* CAN ID (11 bit or 29 bit) followed by a possible extended address byte (See Table D.14 - TxFlag ) */
+   PDU_FLAG_DATA RxFlag;  /* Receive-side flags (RxFlag definition) */
+   UNUM32    UniqueRespIdentifier;  /* Identifier of the matched ECU response */
+   UNUM32    AcceptanceId;  /* AcceptanceId copied from the matched expected-response entry; on multiple matches the earliest entry in the array wins */
+	PDU_FLAG_DATA  TimestampFlags;  /* Bit-oriented timestamp-validity flags; zero invalidates the timestamps that follow */
+	UNUM32 	TxMsgDoneTimestamp;  /* Transmission-complete time, microseconds */
+	UNUM32 	StartMsgTimestamp;  /* Transmission-start time, microseconds */
+   PDU_EXTRA_INFO *pExtraInfo;  /* Extra data when non-NULL; enabled via the ENABLE_EXTRA_INFO TxFlag bit */
+   UNUM32    NumDataBytes;  /* Payload length; in raw mode this spans header, checksum, payload and any extra bytes */
+   UNUM8    *pDataBytes;  /* Payload storage in API memory; non-raw mode strips header/CAN-ID/checksum, raw mode keeps the ECU bytes verbatim, and for ISO 15765 / ISO 11898 / J1939 the first four bytes are the CAN ID (11/29-bit) plus an optional extended-address byte (Table D.14) */
 } PDU_RESULT_DATA;
 
-// Structure for version information (used by PDUGetVersion)
+// Version block (PDUGetVersion)
 typedef struct {
-   UNUM32   MVCI_Part1StandardVersion; /* Release version of supported MVCI Part 1 standard (See Coding of version numbers)*/
-   UNUM32   MVCI_Part2StandardVersion; /* Release version of supported MVCI Part 2 standard (See Coding of version numbers)*/
-   UNUM32   HwSerialNumber;            /* Unique Serial number of MVCI HW module from a vendor */
-   CHAR8    HwName[64];                /* Name of MVCI HW module; zero terminated */
-   UNUM32   HwVersion;                 /* Version number of MVCI HW module (See Coding of version numbers)*/
-   UNUM32   HwDate;                    /* Manufacturing date of MVCI HW module (See Coding of dates)*/
-   UNUM32   HwInterface;               /* Type of MVCI HW module; zero terminated */
-   CHAR8    FwName[64];                /* Name of the firmware available in the MVCI HW module */
-   UNUM32   FwVersion;                 /* Version number of the firmware in the MVCI HW module (See Coding of version numbers)*/
-   UNUM32   FwDate;                    /* Manufacturing date of the firmware in the MVCI HW module (See Coding of dates)*/
-   CHAR8    VendorName[64];            /* Name of vendor; zero terminated */
-   CHAR8    PDUApiSwName[64];          /* Name of the D-PDU API software; zero terminated */
-   UNUM32   PDUApiSwVersion;           /* Version number of D-PDU API software (See Coding of version numbers)*/
-   UNUM32   PDUApiSwDate;              /* Manufacturing date of the D-PDU API software (See Coding of dates)*/
+   UNUM32   MVCI_Part1StandardVersion;  /* Supported MVCI part-1 release (version encoding as specified) */
+   UNUM32   MVCI_Part2StandardVersion;  /* Supported MVCI part-2 release (version encoding as specified) */
+   UNUM32   HwSerialNumber;  /* Module serial number, vendor-assigned */
+   CHAR8    HwName[64];  /* Hardware name, null-terminated */
+   UNUM32   HwVersion;  /* Hardware release (version encoding as specified) */
+   UNUM32   HwDate;  /* Hardware build date (date encoding as specified) */
+   UNUM32   HwInterface;  /* Hardware interface kind */
+   CHAR8    FwName[64];  /* Firmware name present in the module */
+   UNUM32   FwVersion;  /* Firmware release (version encoding as specified) */
+   UNUM32   FwDate;  /* Firmware build date (date encoding as specified) */
+   CHAR8    VendorName[64];  /* Vendor name, null-terminated */
+   CHAR8    PDUApiSwName[64];  /* API software name, null-terminated */
+   UNUM32   PDUApiSwVersion;  /* API software release (version encoding as specified) */
+   UNUM32   PDUApiSwDate;  /* API software build date (date encoding as specified) */
 } PDU_VERSION_DATA;
 
-// Structure for expected response
+// Expected-response descriptor
 typedef struct {
-   UNUM32   ResponseType;              /* 0=positive response; >0 negative response */ 
-   UNUM32   AcceptanceId;              /* ID assigned by application to be returned in PDU_RESULT_DATA, */
-                                       /* which indicates which expected response matched */
-   UNUM32   NumMaskPatternBytes;       /* number of bytes in the Mask Data and Pattern Data*/
-   UNUM8   *pMaskData;                 /* Pointer to Mask Data. Bits set to a '1' are care bits, '0' are don't care bits. */
-   UNUM8   *pPatternData;              /* Pointer to Pattern Data. Bytes to compare after the mask is applied */
-   UNUM32	NumUniqueRespIds;	       /* number of items in the following array of unique response identifiers. If the number is set to 0, then responses with any unique response identifier are considered, when trying to match them to this expected response. */
-   UNUM32	*pUniqueRespIds;	       /* Array containing unique response identifiers. Only responses with a unique response identifier found in this array are considered, when trying to match them to this expected response. */
+   UNUM32   ResponseType;  /* Zero for a positive reply, positive for a negative one */
+   UNUM32   AcceptanceId;  /* Application-assigned tag echoed back in PDU_RESULT_DATA to show which expectation matched */
+   UNUM32   NumMaskPatternBytes;  /* Length of mask and pattern */
+   UNUM8   *pMaskData;  /* Mask bytes: 1 bits must match, 0 bits are ignored */
+   UNUM8   *pPatternData;  /* Pattern bytes checked after masking */
+   UNUM32	NumUniqueRespIds;  /* Identifiers in the array below; zero accepts any unique-response identifier */
+   UNUM32	*pUniqueRespIds;  /* Identifiers a response may carry and still match this expectation */
 } PDU_EXP_RESP_DATA;
 
-// Structure to control a ComPrimitive's operation (used by PDUStartComPrimitive)
+// Primitive launch controls (PDUStartComPrimitive)
 typedef struct {
-   UNUM32   Time;                      /* Cycle time in ms for cyclic send operation or delay time for PDU_COPT_DELAY ComPrimitive */
-   SNUM32   NumSendCycles;             /* # of send cycles to be performed; -1 for infinite cyclic send operation                  */
-   SNUM32   NumReceiveCycles;          /* # of receive cycles to be performed;                                                     */ 
-                                       /* -1 (IS-CYCLIC) for infinite receive operation,                                           */
-                                       /* -2 (IS-MULTIPLE) for multiple expected responses from 1 or more ECUs                     */
-   UNUM32   TempParamUpdate;           /* Temporary ComParam and temporary UniqueRespIdTable settings for the ComPrimitive:        */
-                                       /* 0 = Do not use temporary ComParams for this ComPrimitive.                                */ 
-                                       /*     The ComPrimitive shall attach the "Active" ComParam buffer to the ComPrimitive.      */
-                                       /*     This buffer shall be in effect for the ComPrimitive until it is finished.            */
-                                       /*     The ComParams for the ComPrimitive will not change even if the "Active" buffer is    */
-                                       /*     modified by a subsequent ComPrimitive type of PDU_COPT_UPDATEPARAM.                  */
-                                       /* 1 = Use temporary ComParams for this ComPrimitive; The ComPrimitive shall attach the     */
-                                       /*     ComParam "Working" buffer "Working" table to the ComPrimitive.                       */
-                                       /*     This buffer shall be in effect for the ComPrimitive until it is finished.            */
-                                       /*     The ComParams for the ComPrimitive will not change even if the "Active" or           */
-                                       /*     "Working" buffers are modified by any subsequent calls to PDUSetComParam.            */
-                                       /* NOTE: If TempParamUpdate is set to 1, the ComParam Working Buffer is restored to         */
-                                       /* the Active Buffer when this PDUStartComPrimitive function call returns.                  */
-   PDU_FLAG_DATA TxFlag;               /* Transmit Flag used to indicate protocol specific elements for the ComPrimitive's         */
-                                       /* execution. (See section D.2.1 TxFlag definition.)                                        */
-   UNUM32   NumPossibleExpectedResponses;  /* number of entries in pExpectedResponseArray */
-   PDU_EXP_RESP_DATA *pExpectedResponseArray; /* pointer to an array of expected responses (see 11.1.3.18 Structure for expected response) */
+   UNUM32   Time;  /* Cyclic period or, for PDU_COPT_DELAY, the delay, in milliseconds */
+   SNUM32   NumSendCycles;  /* Send repetitions; -1 means repeat indefinitely */
+   SNUM32   NumReceiveCycles;  /* Receive repetitions; -1 repeats indefinitely, -2 awaits several replies from one or more ECUs */
+   UNUM32   TempParamUpdate;  /* Temporary-parameter selection: 0 binds the active set for the primitive's lifetime (immune to later PDU_COPT_UPDATEPARAM), 1 binds the working set/table (immune to later PDUSetComParam) and restores it to the active set on return from PDUStartComPrimitive */
+   PDU_FLAG_DATA TxFlag;  /* Protocol-specific transmit flags (TxFlag, section D.2.1) */
+   UNUM32   NumPossibleExpectedResponses;  /* Entries in pExpectedResponseArray */
+   PDU_EXP_RESP_DATA *pExpectedResponseArray;  /* Expected-response array (section 11.1.3.18) */
 } PDU_COP_CTRL_DATA;
 
 #define MAX_MSG_LEN 8
 
-#define SFTNG_CAN_MSG_FLAG_RECEIVE_FRAME     0x0001  /* Receive-Flag for a frame */
-#define SFTNG_CAN_MSG_FLAG_ERROR_FRAME       0x0002  /* CAN error frame */
-#define SFTNG_CAN_MSG_FLAG_REMOTE_FRAME      0x0004  /* CAN remote frame (not supported) */
-#define SFTNG_CAN_MSG_FLAG_EXT_ID            0x0008  /* CAN extended identifier */
-#define SFTNG_CAN_MSG_FLAG_ACK_FRAME         0x0010  /* Transmit-Flag (Tx-ACK) */
-#define SFTNG_CAN_MSG_FLAG_BUFFER_OVERRUN    0x0020  /* Flag to signal Buffer overrun */
+#define SFTNG_CAN_MSG_FLAG_RECEIVE_FRAME     0x0001  /* Flag: ordinary (non-error) received frame */
+#define SFTNG_CAN_MSG_FLAG_ERROR_FRAME       0x0002  /* Flag: CAN error frame */
+#define SFTNG_CAN_MSG_FLAG_REMOTE_FRAME      0x0004  /* Flag: remote frame (unsupported) */
+#define SFTNG_CAN_MSG_FLAG_EXT_ID            0x0008  /* Flag: extended (29-bit) identifier in use */
+#define SFTNG_CAN_MSG_FLAG_ACK_FRAME         0x0010  /* Flag: transmission acknowledged (Tx-ACK) */
+#define SFTNG_CAN_MSG_FLAG_BUFFER_OVERRUN    0x0020  /* Flag: receive buffer overran */
 
-typedef enum E_SE_CAN_EVENT_TYPE          /* Enum of the possible CAN event types */
+typedef enum E_SE_CAN_EVENT_TYPE  /* Possible CAN event kinds */
 {
-   SE_RECEIVE_MSG,                        /* Message has been received */
-   SE_CHIP_STATE_MSG,                     /* Chip status */
-   SE_TRANSMIT_MSG                        /* Message has been transmitted */
+   SE_RECEIVE_MSG,  /* A frame arrived */
+   SE_CHIP_STATE_MSG,  /* Controller state changed */
+   SE_TRANSMIT_MSG  /* A frame was sent */
 }T_SE_CAN_EVENT_TYPE;
 
-typedef enum E_SE_CAN_CHIP_STATE          /* Enum of the possible CAN chip states */ 
+typedef enum E_SE_CAN_CHIP_STATE  /* Possible CAN controller states */
 {
    SE_CCS_BUS_OFF,
    SE_CCS_ERROR_ACTIVE,
@@ -646,71 +504,54 @@ typedef enum E_SE_CAN_CHIP_STATE          /* Enum of the possible CAN chip state
    SE_CCS_UNKNOW = 0xFF
 }T_SE_CAN_CHIP_STATE;
 
-typedef struct _PDU_SE_CAN_MSG            /* Structure for the description of a single CAN message */
-{ 
-   UNUM32    id;                          /* CAN ID (standard or extended ID depending on flags) */ 
-   UNUM16    flags;                       /* Combination of the SFTNG_CAN_MSG_FLAG_...-Values (see above) */
-   UNUM8     dlc;                         /* DLC (data length code) for the CAN frame */ 
-   UNUM8     data [MAX_MSG_LEN];          /* CAN frame data bytes */
+typedef struct _PDU_SE_CAN_MSG  /* One CAN frame, described */
+{
+   UNUM32    id;  /* CAN identifier, standard or extended per flags */
+   UNUM16    flags;  /* OR of the SFTNG_CAN_MSG_FLAG_* bits above */
+   UNUM8     dlc;  /* Payload length code */
+   UNUM8     data [MAX_MSG_LEN];  /* Frame payload bytes */
 }T_PDU_SE_CAN_MSG;
 
-typedef struct _PDU_SE_CAN_CHIP_STATE     /* Structure for description of a CAN chip state */
+typedef struct _PDU_SE_CAN_CHIP_STATE  /* Snapshot of CAN controller state */
 {
-   T_SE_CAN_CHIP_STATE chipState;         /* Chip state */
-   UNUM8  TxErrorCounter;                 /* Transmit error counter */
-   UNUM8  RxErrorCounter;                 /* Receive error counter */
+   T_SE_CAN_CHIP_STATE chipState;  /* Controller state */
+   UNUM8  TxErrorCounter;  /* Transmit error tally */
+   UNUM8  RxErrorCounter;  /* Receive error tally */
 }T_PDU_SE_CAN_CHIP_STATE;
 
-union PDU_SE_EVENT_DATA                   /* Union for T_PDU_SE_CAN_EVENT */
-{                                         /* contains either */
-   T_PDU_SE_CAN_MSG  canMsg;              /* a CAN message or */
-   T_PDU_SE_CAN_CHIP_STATE chipStateMsg;  /* a chip state message */
+union PDU_SE_EVENT_DATA  /* Event payload union */
+{  /* Holds one of: */
+   T_PDU_SE_CAN_MSG  canMsg;  /* a frame, or */
+   T_PDU_SE_CAN_CHIP_STATE chipStateMsg;  /* a controller-state snapshot */
 };
 
 typedef struct _PDU_SE_CAN_EVENT
 {
-   T_SE_CAN_EVENT_TYPE tEventType;        /* Type of the CAN event */
-   UNUM32 timeStamp;                      /* timeStamp of the event (ignored for sending) */
-   union PDU_SE_EVENT_DATA eventData;     /* depending on tEventType:
-                                             a CAN message or a chipStateMsg */
+   T_SE_CAN_EVENT_TYPE tEventType;  /* Kind of this CAN event */
+   UNUM32 timeStamp;  /* Event time; disregarded when sending */
+   union PDU_SE_EVENT_DATA eventData;  /* Payload selected by tEventType: frame or state snapshot */
 } T_PDU_SE_CAN_EVENT;
 
 
-// Structure for IP Address information in PDU_IO_VEHICLE_ID_REQUEST
+// IP addressing for PDU_IO_VEHICLE_ID_REQUEST
 typedef struct {
-	UNUM32	IpVersion;	  /* the IP version to be used for DoIP communication: 4=IPv4, 6=IPv6 */
-	UNUM8	  *pAddress;	  /* IPv4: 4 Byte broadcast address (in network byte 	order: MSB first)
-					              IPv6: 16 Byte multicast address (in network byte 	order: MSB first)*/
+	UNUM32	IpVersion;  /* Protocol family for discovery: 4 or 6 */
+	UNUM8	  *pAddress;  /* Broadcast (v4, 4 bytes) or multicast (v6, 16 bytes) address, network byte order */
 } PDU_IP_ADDR_INFO;
 
-//Structure for IOCTL PDU_IOCTL_VEHICLE_ID_REQUEST command
+// Payload for the vehicle-identification IOCTL
 typedef struct {
-	UNUM32	PreselectionMode;	               /* Preselection mode: 0=no preselection */
-				                                 /* 1= select DoIP entities with given VIN */
-				                                 /* 2= select DoIP entities with given EID */
-	CHAR8*	PreselectionValue;	            /* pointer to NULL terminated ASCII string */
-				                                 /* containing optional VIN or EID (depending on */
-				                                 /* PreselectionMode) */
-	UNUM32	CombinationMode;	               /* Combination mode: */
-				                                 /* 0= no combination */
-				                                 /* 1= combine DoIP entities with common VIN */
-				                                 /*    into MVCI of type “DoIP-Vehicle” */
-				                                 /* 2= combine DoIP entities with common GroupID */
-				                                 /*    into MVCI of type “DoIP-Group” */
-				                                 /* 3= combine all DoIP entities */
-				                                 /*    into MVCI of type “DoIP-Collection” */
-	UNUM32	VehicleDiscoveryTime;	         /* Time-out to wait for vehicle identification 	responses. 0=return immediately, or time in 	milliseconds. */
-	UNUM32	NumDestinationAddresses;	      /* Number of broadcast/multicast addresses in the destination address array. May be 0 for default */
-	PDU_IP_ADDR_INFO *pDestinationAddresses;	/* pointer to an array of IP addresses on which broadcast/multicast should be performed */
+	UNUM32	PreselectionMode;  /* Entity preselection: 0 none, 1 by VIN, 2 by EID */
+	CHAR8*	PreselectionValue;  /* Null-terminated text for the preselection (VIN or EID per the mode) */
+	UNUM32	CombinationMode;  /* Grouping: 0 none, 1 shared VIN, 2 shared group ID, 3 all entities (into DoIP-Vehicle / DoIP-Group / DoIP-Collection modules) */
+	UNUM32	VehicleDiscoveryTime;  /* Discovery wait: zero returns at once, otherwise milliseconds */
+	UNUM32	NumDestinationAddresses;  /* Destination-address count; zero selects the default */
+	PDU_IP_ADDR_INFO *pDestinationAddresses;  /* Addresses to broadcast/multicast discovery requests to */
 } PDU_IO_VEHICLE_ID_REQUEST;
 
 typedef struct {
-   UNUM32	EthernetSenseState;		/*EthernetSenseState
-                                    0 = Ethernet activation pin off
-                                    1 = Ethernet activation pin on*/
-	UNUM32	EthernetActPinNumber;   /* EthernetActPinNumber 
-                                    Pin number on DLC of the ethernet activation pin. 
-                                    Default shall be 8 as defined in ISO13400-2 for OBD-connector */
+   UNUM32	EthernetSenseState;  /* Ethernet activation-line state: 0 off, 1 on */
+	UNUM32	EthernetActPinNumber;  /* DLC pin of that line; ISO 13400-2 default is pin 8 */
 } PDU_IO_ETH_SWITCH_STATE;
 
 
@@ -719,7 +560,7 @@ typedef struct {
 } PDU_IO_PWR_MODE_REQUEST;
 
 
-// prototype of the applications callback function
+// Application callback signature
 typedef void (__stdcall *CALLBACKFNC)(T_PDU_EVT_DATA eventType, UNUM32 hMod, UNUM32 hCLL, void *pCllTag, void *pAPITag);
 
-#endif /* __PDU_API_H */
+#endif  /* end of include guard */
