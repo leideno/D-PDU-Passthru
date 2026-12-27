@@ -7,6 +7,7 @@
 #include "dpdu.h"
 
 #include "ComPrimitive.h"
+#include "PassThruChannelManager.h"
 #include "CANComPrimitive.h"
 #include "ISO14230ComPrimitive.h"
 #include "ISO9141ComPrimitive.h"
@@ -44,17 +45,6 @@ namespace
 		}
 	}
 
-	// Shared J2534 channel registrations for CLLs requesting the same J1962 pin mapping.
-	struct SharedChannel
-	{
-		unsigned long ChannelId;
-		unsigned long J1962Pins;
-		unsigned long Baud;
-		Protocol Protocol;
-		int RefCount;
-	};
-	std::mutex g_channelShareLock;
-	std::vector<SharedChannel> g_sharedChannels;
 }
 
 ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID, enum Protocol protocol,
@@ -75,6 +65,7 @@ ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID,
 	m_protocol(protocol),
 	m_j1962Pins(0),
 	m_usePinSelect(false),
+	m_isSingleWireCan(false),
 	m_deviceID(deviceID),
 	m_protocolID(0),
 	m_j2534ProtocolID(0),
@@ -112,6 +103,7 @@ ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID,
 			// Single-wire CAN (e.g. pin 1 / GMLAN).
 			m_j1962Pins = (singlePin << 8);
 			m_usePinSelect = true;
+			m_isSingleWireCan = true;
 		}
 		else if (hiPin != 0 && loPin != 0)
 		{
@@ -178,10 +170,33 @@ UNUM32 ComLogicalLink::GetParam(const std::map<std::string, UNUM32>& buffer, con
 	return (it != buffer.end()) ? it->second : def;
 }
 
+UNUM32 ComLogicalLink::DefaultBaudrate() const
+{
+	if (m_protocol == CLL_KW82)
+	{
+		return 8192;
+	}
+	if (m_protocol == CLL_CAN || m_protocol == CLL_ISO15765)
+	{
+		// GM GMLAN bus speeds by DLC pin pair (J1962_PINS = primary<<8 | secondary).
+		const unsigned long primary = (m_j1962Pins >> 8) & 0xFF;
+		const unsigned long secondary = m_j1962Pins & 0xFF;
+		if (secondary == 0 && primary == 1)
+		{
+			return 33333; // SW-CAN (SAE J2411, pin 1)
+		}
+		if ((primary == 3 && secondary == 11) || (primary == 11 && secondary == 3))
+		{
+			return 95238; // MS-CAN (pins 3/11)
+		}
+		return 500000; // HS-CAN (pins 6/14) and unspecified CAN
+	}
+	return 10400;
+}
+
 void ComLogicalLink::InitDefaultComParams()
 {
-	const UNUM32 defaultBaud = (m_protocol == CLL_KW82) ? 8192 :
-		((m_protocol == CLL_CAN || m_protocol == CLL_ISO15765) ? 500000 : 10400);
+	const UNUM32 defaultBaud = DefaultBaudrate();
 
 	// ISO 22900-2 ComParam defaults keyed by ODX/MDF shortname.
 	m_activeComParams["CP_P1Max"] = 50;
@@ -315,9 +330,7 @@ long ComLogicalLink::Connect()
 	UNUM32 baud = 0;
 	{
 		std::lock_guard<std::mutex> lock(m_paramLock);
-		UNUM32 defBaud = (m_protocol == CLL_KW82) ? 8192 :
-			((m_protocol == CLL_CAN || m_protocol == CLL_ISO15765) ? 500000 : 10400);
-		baud = GetParam(m_activeComParams, "CP_Baudrate", defBaud);
+		baud = GetParam(m_activeComParams, "CP_Baudrate", DefaultBaudrate());
 	}
 
 	auto connectChannel = [&](bool usePinSelect) -> long
@@ -360,76 +373,43 @@ long ComLogicalLink::Connect()
 			return ERR_INVALID_PROTOCOL_ID;
 		}
 
-		long r = _PassThruConnect(m_deviceID, proto, flags, baud, &m_channelID);
-		if (r != STATUS_NOERROR)
+		// All physical channels are owned by PassThruChannelManager: identical
+		// keys share one channel (refcounted), and acquiring a different
+		// pin-select CAN bus parks the previously open one (dormant) so
+		// single-transceiver adapters can switch buses on demand.
+		const bool pinSelectCan = usePinSelect && m_j1962Pins != 0 &&
+			(m_protocol == CLL_CAN || m_protocol == CLL_ISO15765);
+
+		PassThruChannelManager::ChannelKey key;
+		key.deviceId = m_deviceID;
+		key.protocolId = proto;
+		key.familyId = pinSelectCan ? PassThruChannelManager::kCanFamily : proto;
+		key.baud = baud;
+		key.j1962Pins = (usePinSelect && m_j1962Pins != 0) ? m_j1962Pins : 0;
+		key.pinSelect = usePinSelect && m_j1962Pins != 0;
+
+		auto lease = PassThruChannelManager::Instance().Acquire(key, flags);
+		if (lease.status != STATUS_NOERROR)
 		{
-			return r;
+			return lease.status;
 		}
+
+		m_channelKey = key;
+		m_channelFlags = flags;
+		m_channelManaged = true;
+		m_channelID = lease.channelId;
+		m_channelShared = lease.shared;
 		m_j2534ProtocolID = proto;
 
-		// J2534-2 pin selection: J1962_PINS = (primary pin << 8) | secondary pin.
-		if (usePinSelect && m_j1962Pins != 0)
+		if (pinSelectCan)
 		{
-			SCONFIG cfg = { J1962_PINS, m_j1962Pins };
-			SCONFIG_LIST configList = { 1, &cfg };
-			for (int attempt = 0; attempt < 5; ++attempt)
-			{
-				r = _PassThruIoctl(m_channelID, SET_CONFIG, &configList, nullptr);
-				if (r != ERR_PIN_IN_USE || attempt == 4)
-				{
-					break;
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds(50));
-			}
-
-			if (r == ERR_PIN_IN_USE)
-			{
-				// Multiple CLLs requesting the same pin pair (e.g. ISO15765 + ISO11898_RAW)
-				// share one J2534 channel; each CLL only polls while it has active CoPs.
-				std::lock_guard<std::mutex> lock(g_channelShareLock);
-				for (auto& existing : g_sharedChannels)
-				{
-					bool sameBus = (existing.Protocol == m_protocol) ||
-						((existing.Protocol == CLL_CAN || existing.Protocol == CLL_ISO15765) &&
-							(m_protocol == CLL_CAN || m_protocol == CLL_ISO15765));
-					if (existing.J1962Pins == m_j1962Pins && existing.Baud == baud && sameBus)
-					{
-						_PassThruDisconnect(m_channelID);
-						m_channelID = existing.ChannelId;
-						m_j2534ProtocolID = proto;
-						++existing.RefCount;
-						m_channelShared = true;
-						LOGGER.logInfo("ComLogicalLink/Connect", "Sharing J2534 channel %u for J1962_PINS=0x%04x",
-							m_channelID, m_j1962Pins);
-						r = STATUS_NOERROR;
-						break;
-					}
-				}
-			}
-
-			if (r != STATUS_NOERROR)
-			{
-				char err[256] = { 0 };
-				if (_PassThruGetLastError != nullptr)
-				{
-					_PassThruGetLastError(err);
-				}
-				LOGGER.logWarn("ComLogicalLink/Connect", "SET_CONFIG J1962_PINS=0x%04x failed %u, %s", m_j1962Pins, r, err);
-				_PassThruDisconnect(m_channelID);
-				m_channelID = 0;
-				return r;
-			}
-
-			if (!m_channelShared)
-			{
-				std::lock_guard<std::mutex> lock(g_channelShareLock);
-				g_sharedChannels.push_back(SharedChannel{ m_channelID, m_j1962Pins, baud, m_protocol, 1 });
-			}
-			LOGGER.logInfo("ComLogicalLink/Connect", "J2534-2 pin config: J1962_PINS=0x%04x, ProtocolID=0x%x",
-				m_j1962Pins, proto);
+			LOGGER.logInfo("ComLogicalLink/Connect",
+				"%s J2534 channel %u for J1962_PINS=0x%04x (ProtocolID=0x%x%s)",
+				lease.shared ? "Sharing" : "Opened", m_channelID, m_j1962Pins, proto,
+				lease.physicalOpen ? ", physical bus switched" : "");
 		}
 
-		if (m_protocol == CLL_ISO15765 && !m_channelShared)
+		if (m_protocol == CLL_ISO15765 && (!m_channelShared || lease.physicalOpen))
 		{
 			SetupIso15765();
 		}
@@ -468,6 +448,7 @@ long ComLogicalLink::Connect()
 	m_runLoop = std::thread(&ComLogicalLink::run, this);
 
 	ApplyJ2534Config();
+	LogDiscoveryInfo();
 	m_status.store(PDU_CLLST_ONLINE);
 
 	auto* statusEvt = new PDU_EVENT_ITEM;
@@ -527,25 +508,10 @@ long ComLogicalLink::Disconnect()
 	SignalEvent(statusEvt);
 
 	long ret = STATUS_NOERROR;
-	if (m_channelShared)
+	if (m_channelManaged)
 	{
-		std::lock_guard<std::mutex> lock(g_channelShareLock);
-		for (auto it = g_sharedChannels.begin(); it != g_sharedChannels.end(); ++it)
-		{
-			if (it->ChannelId == m_channelID)
-			{
-				if (--it->RefCount <= 0)
-				{
-					if (_PassThruDisconnect != nullptr)
-					{
-						ret = _PassThruDisconnect(m_channelID);
-					}
-					g_sharedChannels.erase(it);
-				}
-				break;
-			}
-		}
-		m_channelShared = false;
+		ret = PassThruChannelManager::Instance().Release(m_channelKey);
+		m_channelManaged = false;
 	}
 	else if (m_channelID != 0 && _PassThruDisconnect != nullptr)
 	{
@@ -554,17 +520,92 @@ long ComLogicalLink::Disconnect()
 		{
 			LOGGER.logWarn("ComLogicalLink/Disconnect", "_PassThruDisconnect failed %u", ret);
 		}
-		{
-			std::lock_guard<std::mutex> lock(g_channelShareLock);
-			g_sharedChannels.erase(
-				std::remove_if(g_sharedChannels.begin(), g_sharedChannels.end(),
-					[this](const SharedChannel& c) { return c.ChannelId == m_channelID; }),
-				g_sharedChannels.end());
-		}
 	}
+	m_channelShared = false;
 	m_channelID = 0;
 	m_lockMask.store(0);
 	return ret;
+}
+
+long ComLogicalLink::EnsureChannelActive()
+{
+	if (!m_channelManaged)
+	{
+		return ERR_INVALID_CHANNEL_ID;
+	}
+
+	PassThruChannelManager::Lease lease;
+	long r = PassThruChannelManager::Instance().EnsureActive(m_channelKey, m_channelFlags, lease);
+	if (r != STATUS_NOERROR)
+	{
+		return r;
+	}
+
+	m_channelID = lease.channelId;
+	m_channelShared = lease.shared;
+
+	if (lease.physicalOpen)
+	{
+		// Physical channel was closed/reopened (bus switch): message filters
+		// and channel config were lost, so re-apply them.
+		LOGGER.logInfo("ComLogicalLink/EnsureChannelActive",
+			"Physical bus switched, re-applying channel config on channel %u", m_channelID);
+		if (m_protocol == CLL_ISO15765)
+		{
+			SetupIso15765();
+		}
+		ApplyJ2534Config();
+	}
+	return STATUS_NOERROR;
+}
+
+// SAE J2534-2 s25 Discovery: log device/protocol capabilities once per
+// connect (diagnostic only; failures are expected on J2534-1-only devices).
+// GET_DEVICE_INFO/GET_PROTOCOL_INFO are called with ChannelID = DeviceID.
+// Protocol-support values are packed 0xPPQQRRSS: QQ = _CHx count,
+// RR = _PS count, SS = base protocol supported.
+void ComLogicalLink::LogDiscoveryInfo()
+{
+	SPARAM devParams[3] = {
+		{ DISCOVERY_ISO14230_SUPPORTED, 0, 0 },
+		{ DISCOVERY_CAN_SUPPORTED, 0, 0 },
+		{ DISCOVERY_ISO15765_SUPPORTED, 0, 0 },
+	};
+	SPARAM_LIST devList = { 3, devParams };
+	long r = _PassThruIoctl(m_deviceID, GET_DEVICE_INFO, nullptr, &devList);
+	if (r != STATUS_NOERROR)
+	{
+		LOGGER.logInfo("ComLogicalLink/Discovery", "GET_DEVICE_INFO failed %ld (J2534-1 device?)", r);
+	}
+	else
+	{
+		LOGGER.logInfo("ComLogicalLink/Discovery",
+			"DeviceID %u: ISO14230 supported=%u value=0x%x, CAN supported=%u value=0x%x, ISO15765 supported=%u value=0x%x",
+			m_deviceID,
+			devParams[0].Supported, devParams[0].Value,
+			devParams[1].Supported, devParams[1].Value,
+			devParams[2].Supported, devParams[2].Value);
+	}
+
+	SPARAM protoParams[3] = {
+		{ CAN_11_29_IDS_SUPPORTED, 0, 0 },
+		{ CAN_MIXED_FORMAT_SUPPORTED, 0, 0 },
+		{ MAX_FLOW_CONTROL_FILTER, 0, 0 },
+	};
+	SPARAM_LIST protoList = { 3, protoParams };
+	unsigned long protoId = m_j2534ProtocolID;
+	r = _PassThruIoctl(m_deviceID, GET_PROTOCOL_INFO, &protoId, &protoList);
+	if (r != STATUS_NOERROR)
+	{
+		LOGGER.logInfo("ComLogicalLink/Discovery", "GET_PROTOCOL_INFO(proto=0x%x) failed %ld", protoId, r);
+		return;
+	}
+	LOGGER.logInfo("ComLogicalLink/Discovery",
+		"Protocol 0x%x: CAN 11/29-bit=%u (%u), CAN_MIXED_FORMAT=%u (%u), maxFlowFilters=%u (%u)",
+		protoId,
+		protoParams[0].Supported, protoParams[0].Value,
+		protoParams[1].Supported, protoParams[1].Value,
+		protoParams[2].Supported, protoParams[2].Value);
 }
 
 void ComLogicalLink::SetupIso15765()
@@ -572,6 +613,27 @@ void ComLogicalLink::SetupIso15765()
 	if (m_protocol != CLL_ISO15765)
 	{
 		return;
+	}
+
+	// SAE J2534-2 s8 Mixed Format Frames: allow raw CAN frames alongside
+	// ISO15765 messages on this channel, so a CLL_CAN sharing this physical
+	// channel (same pins/baud) does not get ERR_MSG_PROTOCOL_ID. Setting the
+	// parameter clears the queues and deletes PASS/BLOCK filters, so do it
+	// before any filter is created. Devices without the feature return
+	// ERR_NOT_SUPPORTED here; that is expected on J2534-1-only interfaces.
+	{
+		SCONFIG mixedCfg = { CAN_MIXED_FORMAT, CAN_MIXED_FORMAT_ON };
+		SCONFIG_LIST mixedList = { 1, &mixedCfg };
+		long mr = _PassThruIoctl(m_channelID, SET_CONFIG, &mixedList, nullptr);
+		if (mr == STATUS_NOERROR)
+		{
+			LOGGER.logInfo("ComLogicalLink/SetupIso15765", "CAN_MIXED_FORMAT_ON enabled on channel %u", m_channelID);
+		}
+		else
+		{
+			LOGGER.logInfo("ComLogicalLink/SetupIso15765",
+				"CAN_MIXED_FORMAT_ON unavailable (%ld), raw CAN sharing may fail with ERR_MSG_PROTOCOL_ID", mr);
+		}
 	}
 
 	SCONFIG config[4];
@@ -608,9 +670,16 @@ void ComLogicalLink::SetupIso15765()
 	{
 		filterProto = SW_CAN_PS;
 	}
+	// All three messages must carry identical DataSize/TxFlags, and (without
+	// ISO15765_ADDR_TYPE) DataSize must be 4: Data[0..3] is only the CAN ID
+	// field. The device constructs the 0x30 flow-control frame itself from
+	// the ISO15765_BS/STMIN config. Zero mask/pattern matches any CAN ID;
+	// zero flow-control ID lets the device derive the FC ID from the matched
+	// request. (An 0x30 byte at Data[0] reads as CAN ID 0x30000000 BE and
+	// strict devices reject it: "Data[0:3] must be 0x00000000..0x000007FF".)
 	PASSTHRU_MSG mask = { filterProto, 0, 0, 0, 4, 4, {0, 0, 0, 0} };
 	PASSTHRU_MSG pattern = { filterProto, 0, 0, 0, 4, 4, {0, 0, 0, 0} };
-	PASSTHRU_MSG flowControlMsg = { filterProto, 0, 0, 0, 4, 4, {0x30, 0x00, 0x00, 0x00} };
+	PASSTHRU_MSG flowControlMsg = { filterProto, 0, 0, 0, 4, 4, {0x00, 0x00, 0x00, 0x00} };
 
 	m_flowControlFilterId = 0;
 	ret = _PassThruStartMsgFilter(m_channelID, FLOW_CONTROL_FILTER, &mask, &pattern, &flowControlMsg, &m_flowControlFilterId);
@@ -639,8 +708,7 @@ long ComLogicalLink::ApplyJ2534Config()
 		params = m_activeComParams;
 	}
 
-	const UNUM32 defaultBaud = (m_protocol == CLL_KW82) ? 8192 :
-		((m_protocol == CLL_CAN || m_protocol == CLL_ISO15765) ? 500000 : 10400);
+	const UNUM32 defaultBaud = DefaultBaudrate();
 
 	SCONFIG config[8];
 	int configCount = 0;
@@ -858,10 +926,22 @@ long ComLogicalLink::StartMsgFilters(const PDU_IO_FILTER_LIST* pFilters)
 		return ERR_NULL_PARAMETER;
 	}
 
+	// Serialize against CoP execution on other CLLs (bus may switch).
+	std::lock_guard<std::mutex> ioLock(ComPrimitive::IoMutex());
+
 	if (!m_running.load() || m_channelID == 0)
 	{
 		// D-PDU host might not call PDUConnect before starting a message filter.
 		long ret = Connect();
+		if (ret != STATUS_NOERROR)
+		{
+			return ret;
+		}
+	}
+	else
+	{
+		// Filters must be created on the currently active physical bus.
+		long ret = EnsureChannelActive();
 		if (ret != STATUS_NOERROR)
 		{
 			return ret;
@@ -1242,26 +1322,46 @@ void ComLogicalLink::ProcessCop(std::shared_ptr<ComPrimitive> cop)
 	SignalEvent(pEvt);
 	pEvt = nullptr;
 
-	switch (cop->getType())
+	// Serialize J2534 IO across all CLLs: EnsureChannelActive may disconnect
+	// and reopen the physical channel (bus switch), which must not race
+	// another CLL's in-flight read/write on the shared device. The lock is
+	// released before ForceFinish (which joins the periodic-TX thread that
+	// also takes this mutex).
 	{
-	case PDU_COPT_STARTCOMM:
-		ret = StartComm(cop);
-		break;
-	case PDU_COPT_STOPCOMM:
-		ret = StopComm(cop);
-		break;
-	case PDU_COPT_SENDRECV:
-		ret = SendRecv(cop);
-		break;
-	case PDU_COPT_DELAY:
-	case PDU_COPT_UPDATEPARAM:
-	case PDU_COPT_RESTORE_PARAM:
-		break;
-	default:
-		ret = ERR_FAILED;
-		break;
-	}
+		std::unique_lock<std::mutex> ioLock;
+		const bool ioCop = cop->getType() == PDU_COPT_STARTCOMM || cop->getType() == PDU_COPT_STOPCOMM ||
+			cop->getType() == PDU_COPT_SENDRECV;
+		if (ioCop)
+		{
+			ioLock = std::unique_lock<std::mutex>(ComPrimitive::IoMutex());
+			// If another CLL switched the physical CAN bus away (single-
+			// transceiver adapter), reopen this CLL's bus first.
+			ret = EnsureChannelActive();
+		}
 
+		if (ret == STATUS_NOERROR)
+		{
+			switch (cop->getType())
+			{
+			case PDU_COPT_STARTCOMM:
+				ret = StartComm(cop);
+				break;
+			case PDU_COPT_STOPCOMM:
+				ret = StopComm(cop);
+				break;
+			case PDU_COPT_SENDRECV:
+				ret = SendRecv(cop);
+				break;
+			case PDU_COPT_DELAY:
+			case PDU_COPT_UPDATEPARAM:
+			case PDU_COPT_RESTORE_PARAM:
+				break;
+			default:
+				ret = ERR_FAILED;
+				break;
+			}
+		}
+	}
 	if (ret != STATUS_NOERROR)
 	{
 		char err[256] = { 0 };

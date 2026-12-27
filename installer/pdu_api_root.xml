@@ -6,5 +6,6 @@
     <DESCRIPTION>D-PDU To J2534-Passthru</DESCRIPTION>
     <SUPPLIER_NAME>github.com/JohnJocke</SUPPLIER_NAME>
     <LIBRARY_FILE URI="file://C:\Program Files (x86)\D-PDU Passthru\DPDUPassthru.dll"/>
+    <MODULE_DESCRIPTION_FILE URI="file://C:\Program Files (x86)\D-PDU Passthru\MDF_DPDU.xml"/>
   </MVCI_PDU_API>
 </MVCI_PDU_API_ROOT>

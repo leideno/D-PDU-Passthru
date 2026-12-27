@@ -1,4 +1,5 @@
 #include "MockJ2534.h"
+#include "PassThruChannelManager.h"
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -250,7 +251,43 @@ long J2534_API MockPassThruIoctl(unsigned long ChannelID, unsigned long IoctlID,
     {
         return ERR_INVALID_CHANNEL_ID;
     }
-    
+
+    // Discovery (SAE J2534-2 s25) is device-level: ChannelID is the DeviceID,
+    // not an open channel. Handle before the channel lookup. Report base
+    // protocol + _PS support (0xPPQQRRSS pack) and mixed-format capability.
+    if (IoctlID == GET_DEVICE_INFO || IoctlID == GET_PROTOCOL_INFO)
+    {
+        SPARAM_LIST* list = static_cast<SPARAM_LIST*>(pOutput);
+        if (list != nullptr && list->Params != nullptr)
+        {
+            for (unsigned long i = 0; i < list->NumOfParams; ++i)
+            {
+                SPARAM& p = list->Params[i];
+                p.Supported = 1;
+                switch (p.Parameter)
+                {
+                    case DISCOVERY_CAN_SUPPORTED:
+                        p.Value = 0x00010101; // 1 _CHx, 1 _PS, base supported
+                        break;
+                    case DISCOVERY_ISO15765_SUPPORTED:
+                        p.Value = 0x00000101; // 1 _PS, base supported
+                        break;
+                    case CAN_MIXED_FORMAT_SUPPORTED:
+                        p.Value = 1;
+                        break;
+                    case MAX_FLOW_CONTROL_FILTER:
+                        p.Value = 10;
+                        break;
+                    default:
+                        p.Value = 1;
+                        break;
+                }
+            }
+        }
+        g_mockDevice->ClearError();
+        return STATUS_NOERROR;
+    }
+
     auto it = g_mockDevice->channels.find(ChannelID);
     if (it == g_mockDevice->channels.end())
     {
@@ -360,10 +397,14 @@ void SetupMockJ2534()
     {
         g_mockDevice = new MockDevice();
     }
+    // Simulate a device reset: drop any channels left over from a previous
+    // test so the manager does not hand out stale channel IDs.
+    PassThruChannelManager::Instance().Reset();
 }
 
 void TeardownMockJ2534()
 {
+    PassThruChannelManager::Instance().Reset();
     if (g_mockDevice)
     {
         delete g_mockDevice;

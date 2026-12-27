@@ -813,6 +813,133 @@ bool TestSharedPinChannel()
     return !g_testFailed;
 }
 
+// Test GMLAN SW-CAN: pin-1 baud default, HV wakeup and 0xFE extended addressing
+bool TestGmlanSwCan()
+{
+    std::cout << "\n=== Test GMLAN SW-CAN ===" << std::endl;
+    g_testFailed = false;
+
+    SetupMockJ2534();
+    unsigned long deviceID = 0;
+    MockPassThruOpen(nullptr, &deviceID);
+
+    PDU_PIN_DATA swPin[] = { { 1, 0x55 } }; // Single-wire CAN on pin 1
+    ComLogicalLink cll(1, 1, deviceID, CLL_ISO15765, nullptr, false, swPin, 1);
+    TEST_ASSERT_EQ(cll.Connect(), STATUS_NOERROR, "SW-CAN CLL connects");
+
+    unsigned long channelID = g_mockDevice->channels.begin()->first;
+    auto* channel = g_mockDevice->channels[channelID].get();
+    TEST_ASSERT_EQ(channel->protocolID, (unsigned long)SW_ISO15765_PS, "SW_ISO15765_PS protocol used");
+    TEST_ASSERT_EQ(channel->baudRate, (unsigned long)33333, "SW-CAN baud defaults to 33333");
+    TEST_ASSERT_EQ(channel->config[CAN_MIXED_FORMAT], (unsigned long)CAN_MIXED_FORMAT_ON,
+        "CAN_MIXED_FORMAT_ON enabled on ISO15765 channel");
+    TEST_ASSERT(channel->hasFlowControlFilter, "FLOW_CONTROL_FILTER created");
+    TEST_ASSERT_EQ((unsigned long)channel->flowControlMsg.DataSize, (unsigned long)4,
+        "Flow-control message is CAN ID field only (DataSize 4)");
+    TEST_ASSERT_EQ((int)channel->flowControlMsg.Data[0], 0, "Flow-control CAN ID field is zero");
+    for (const auto& kv : channel->filters)
+    {
+        if (kv.second.type == FLOW_CONTROL_FILTER)
+        {
+            TEST_ASSERT_EQ((unsigned long)kv.second.mask.DataSize, (unsigned long)4,
+                "Mask DataSize equals FlowControl DataSize");
+            TEST_ASSERT_EQ((unsigned long)kv.second.pattern.DataSize, (unsigned long)4,
+                "Pattern DataSize equals FlowControl DataSize");
+        }
+    }
+
+    PDU_COP_CTRL_DATA ctrl = {};
+    ctrl.NumSendCycles = 1;
+    ctrl.NumReceiveCycles = 0;
+
+    // High-voltage wakeup pattern must become a SW_CAN_HV_TX pulse, not a frame.
+    std::vector<UNUM8> hvData = { 0x00, 0x00, 0x01, 0x00 };
+    ISO15765ComPrimitive hvCop(PDU_COPT_SENDRECV, (UNUM32)hvData.size(), hvData.data(), &ctrl, nullptr, ISO15765);
+    hvCop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
+    PDU_EVENT_ITEM* pEvt = nullptr;
+    TEST_ASSERT_EQ(hvCop.SendRecv(channelID, pEvt), STATUS_NOERROR, "HV wakeup SendRecv succeeds");
+    TEST_ASSERT(!channel->txHistory.empty(), "HV wakeup written to channel");
+    if (!channel->txHistory.empty())
+    {
+        const auto& msg = channel->txHistory.back().msg;
+        TEST_ASSERT((msg.TxFlags & SW_CAN_HV_TX) != 0, "HV wakeup uses SW_CAN_HV_TX flag");
+        TEST_ASSERT_EQ((unsigned long)msg.DataSize, (unsigned long)4, "HV wakeup is 4 bytes");
+        TEST_ASSERT_EQ((int)msg.Data[2], 1, "HV wakeup payload preserved");
+    }
+
+    // Extended addressing: 0xFE target byte stays ahead of the inserted ISO-TP PCI.
+    std::vector<UNUM8> extData = { 0xFE, 0x3E, 0x00 };
+    ISO15765ComPrimitive extCop(PDU_COPT_SENDRECV, (UNUM32)extData.size(), extData.data(), &ctrl, nullptr, ISO15765);
+    extCop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
+    TEST_ASSERT_EQ(extCop.SendRecv(channelID, pEvt), STATUS_NOERROR, "Extended-address SendRecv succeeds");
+    TEST_ASSERT(!channel->txHistory.empty(), "Extended-address frame written");
+    if (!channel->txHistory.empty())
+    {
+        const auto& msg = channel->txHistory.back().msg;
+        TEST_ASSERT_EQ((int)msg.Data[0], 0xFE, "Frame starts with extended address 0xFE");
+        TEST_ASSERT_EQ((int)msg.Data[1], 0x02, "Length PCI inserted after extended address");
+        TEST_ASSERT_EQ((int)msg.Data[2], 0x3E, "Service byte follows PCI");
+        TEST_ASSERT_EQ((unsigned long)msg.DataSize, (unsigned long)4, "Extended SF is FE+PCI+2 bytes");
+    }
+
+    cll.Disconnect();
+    return !g_testFailed;
+}
+
+// Test physical bus switching: HS-CAN (6/14) and SW-CAN (pin 1) CLLs on a
+// single-transceiver adapter share one physical channel, switching on demand.
+bool TestGmlanBusSwitching()
+{
+    std::cout << "\n=== Test GMLAN Bus Switching ===" << std::endl;
+    g_testFailed = false;
+
+    SetupMockJ2534();
+    unsigned long deviceID = 0;
+    MockPassThruOpen(nullptr, &deviceID);
+
+    PDU_PIN_DATA hsPins[] = { { 6, 0x50 }, { 14, 0x51 } };
+    PDU_PIN_DATA swPin[] = { { 1, 0x55 } };
+    ComLogicalLink hsCll(1, 1, deviceID, CLL_ISO15765, nullptr, false, hsPins, 2);
+    ComLogicalLink swCll(1, 2, deviceID, CLL_ISO15765, nullptr, false, swPin, 1);
+
+    TEST_ASSERT_EQ(hsCll.Connect(), STATUS_NOERROR, "HS-CAN CLL connects");
+    TEST_ASSERT_EQ((int)g_mockDevice->channels.size(), 1, "One physical channel after HS connect");
+    TEST_ASSERT_EQ(g_mockDevice->channels.begin()->second->baudRate, (unsigned long)500000,
+        "HS-CAN baud defaults to 500000");
+
+    TEST_ASSERT_EQ(swCll.Connect(), STATUS_NOERROR, "SW-CAN CLL connects");
+    TEST_ASSERT_EQ((int)g_mockDevice->channels.size(), 1, "SW connect parks HS bus (still one channel)");
+    TEST_ASSERT_EQ(g_mockDevice->channels.begin()->second->config[J1962_PINS],
+        (unsigned long)0x0100, "Active bus is SW-CAN pin 1");
+
+    // A CoP on the parked HS CLL must switch the physical bus back.
+    PDU_COP_CTRL_DATA ctrl = {};
+    ctrl.NumSendCycles = 1;
+    ctrl.NumReceiveCycles = 0;
+    std::vector<UNUM8> data = { 0x10, 0x01 };
+    UNUM32 hCoP = hsCll.StartComPrimitive(PDU_COPT_SENDRECV, (UNUM32)data.size(), data.data(), &ctrl, nullptr);
+    TEST_ASSERT(hCoP != 0, "HS CoP created");
+
+    bool switchedBack = false;
+    for (int i = 0; i < 200 && !switchedBack; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (g_mockDevice->channels.size() == 1)
+        {
+            auto* ch = g_mockDevice->channels.begin()->second.get();
+            auto it = ch->config.find(J1962_PINS);
+            switchedBack = it != ch->config.end() && it->second == 0x060E && !ch->txHistory.empty();
+        }
+    }
+    TEST_ASSERT(switchedBack, "HS CoP switched physical bus back to pins 6/14 and transmitted");
+
+    swCll.Disconnect();
+    hsCll.Disconnect();
+    TEST_ASSERT_EQ((int)g_mockDevice->channels.size(), 0, "All channels closed after disconnect");
+
+    return !g_testFailed;
+}
+
 // Main test runner
 int main()
 {
@@ -861,6 +988,8 @@ int main()
     runTest(simpleTest, "Simple Test");
     runTest(TestJ2534PinSelection, "J2534-2 Pin Selection");
     runTest(TestSharedPinChannel, "Shared Pin Channel");
+    runTest(TestGmlanSwCan, "GMLAN SW-CAN");
+    runTest(TestGmlanBusSwitching, "GMLAN Bus Switching");
     runTest(TestApiComLogicalLinkLifecycle, "API ComLogicalLink Lifecycle");
     runTest(TestNullControlData, "Null Control Data");
     runTest(TestControlDataDeepCopy, "Control Data Deep Copy");

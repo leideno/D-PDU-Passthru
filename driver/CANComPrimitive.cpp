@@ -15,6 +15,12 @@ long CANComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 {
 	long ret = STATUS_NOERROR;
 
+	// GMLAN SW-CAN high-voltage wakeup is a J2534 TxFlag pulse, not a CAN frame.
+	if (IsGmlanHighVoltageWakeup())
+	{
+		return SendGmlanHighVoltageWakeup(channelID);
+	}
+
 	if (m_CoPData.empty())
 	{
 		LOGGER.logWarn("ComPrimitive/StartComm", "CAN start request has no payload");
@@ -110,6 +116,10 @@ long CANComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 
 	if (m_CopCtrlData.NumSendCycles > 0 || m_CopCtrlData.NumSendCycles == -1)
 	{
+		if (IsGmlanHighVoltageWakeup())
+		{
+			return SendGmlanHighVoltageWakeup(channelID);
+		}
 		if (m_CoPData.size() > sizeof(PASSTHRU_MSG::Data))
 		{
 			LOGGER.logWarn("ComPrimitive/SendRecv", "CAN request too large (%u bytes)", m_CoPData.size());

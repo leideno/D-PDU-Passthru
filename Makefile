@@ -12,7 +12,9 @@
 
 CXX ?= g++
 BUILD_DIR ?= build
-BUILD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Post-1.0.0 development (v1.0.0 tagged on the pre-1.1.0 state). CI overrides
+# this with `git describe` output, so release builds carry the exact tag.
+BUILD_VERSION ?= 1.1.0-dev
 
 ifeq ($(ARCH),64)
   ARCH_FLAGS :=
@@ -39,6 +41,7 @@ TEST_TARGET := $(BUILD_DIR)/protocol_tests.exe
 CONFIG_TARGET := $(BUILD_DIR)/DPDUConfig.exe
 CONFIG_SRCS := driver/driver-config-tool/ConfigApp.cpp
 CONFIG_RC := driver/driver-config-tool/ConfigApp.rc
+VIRTUAL_TARGET := $(BUILD_DIR)/VirtualVehicle.exe
 TOOLS_TARGET := $(BUILD_DIR)/Install-DPDUPassthru.exe
 TOOLS_SRC := installer/Install-DPDUPassthru.cpp
 TOOLS_RC := installer/Install-DPDUPassthru.rc
@@ -49,24 +52,25 @@ ifeq ($(GIT_BRANCH),)
 GIT_BRANCH := unknown
 endif
 RELEASE_ZIP := D-PDU_Passthru_$(GIT_BRANCH).zip
-RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe pdu_api_root.xml DPDUPassthru.ini pdu.reg
+RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe VirtualVehicle.exe pdu_api_root.xml MDF_DPDU.xml DPDUPassthru.ini pdu.reg
 WIN_TAR := $(shell cygpath -m /c/Windows/System32/tar.exe 2>/dev/null || echo C:/Windows/System32/tar.exe)
 ZIP_PATH := $(shell cygpath -m $(RELEASE_ZIP) 2>/dev/null || echo $(RELEASE_ZIP))
 
 .PHONY: all test stage install release_pkg package dist clean
 
-all: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET)
+all: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET) $(VIRTUAL_TARGET)
 
-stage: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET)
+stage: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET) $(VIRTUAL_TARGET)
 	cp $(TARGET) installer/DPDUPassthru.dll
 	cp $(CONFIG_TARGET) installer/DPDUConfig.exe
 	cp $(TOOLS_TARGET) installer/Install-DPDUPassthru.exe
+	cp $(VIRTUAL_TARGET) installer/VirtualVehicle.exe
 
 $(BUILD_DIR)/version.h:
 	@mkdir -p $(BUILD_DIR)
 	@echo '#define BUILD_VERSION "$(BUILD_VERSION)"' > $@
 
-$(BUILD_DIR)/%.o: %.cpp $(BUILD_DIR)/version.h
+$(BUILD_DIR)/%.o: %.cpp $(BUILD_DIR)/version.h $(wildcard driver/*.h driver/j2534/*.h driver/tests/*.h)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -91,6 +95,11 @@ $(TOOLS_RES): $(TOOLS_RC) installer/Install-DPDUPassthru.ico
 
 $(TOOLS_TARGET): $(TOOLS_SRC) $(TOOLS_RES) $(BUILD_DIR)/version.h
 	$(CXX) $(CXXFLAGS) -mwindows -municode $(TOOLS_SRC) $(TOOLS_RES) $(LDFLAGS) -o $@ -lole32 -lshell32 -luuid
+
+# Virtual-vehicle ECU responder for bench testing with a second J2534 adapter.
+$(VIRTUAL_TARGET): tools/VirtualVehicle.cpp driver/j2534/j2534_v0404.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -municode -Wno-array-bounds -Wno-stringop-overflow $< $(LDFLAGS) -o $@
 
 test: $(TEST_TARGET)
 	$(TEST_TARGET)

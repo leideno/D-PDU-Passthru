@@ -309,6 +309,18 @@ namespace
 		}
 		wprintf(L"Installed DPDUPassthru.dll and DPDUConfig.exe to %s\n", kInstallDir);
 
+		// Module Description File referenced from pdu_api_root.xml. Non-fatal:
+		// older staging folders without it still install, Tech2Win just falls
+		// back to resolving protocol/pin shortnames through the driver.
+		if (!CopyFileW((staging + L"\\MDF_DPDU.xml").c_str(), (std::wstring(kInstallDir) + L"\\MDF_DPDU.xml").c_str(), FALSE))
+		{
+			fwprintf(stderr, L"Warning: cannot copy MDF_DPDU.xml from %s\n", staging.c_str());
+		}
+		else
+		{
+			wprintf(L"Installed MDF_DPDU.xml to %s\n", kInstallDir);
+		}
+
 		int ret = CmdXml(staging + L"\\pdu_api_root.xml", kRootXml);
 		if (ret != 0) return ret;
 
@@ -372,6 +384,7 @@ namespace
 
 		DeleteFileW((std::wstring(kInstallDir) + L"\\DPDUPassthru.dll").c_str());
 		DeleteFileW((std::wstring(kInstallDir) + L"\\DPDUConfig.exe").c_str());
+		DeleteFileW((std::wstring(kInstallDir) + L"\\MDF_DPDU.xml").c_str());
 		DeleteFileW((std::wstring(kInstallDir) + L"\\install_tools.exe").c_str());
 		RemoveDirectoryW(kInstallDir);
 

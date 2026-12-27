@@ -2,6 +2,7 @@
 
 #include "pdu_api.h"
 #include "ComPrimitive.h"
+#include "PassThruChannelManager.h"
 
 #include <thread>
 #include <queue>
@@ -77,6 +78,9 @@ private:
 
 	void SetupIso15765();
 	long ApplyJ2534Config();
+	void LogDiscoveryInfo();
+	UNUM32 DefaultBaudrate() const;
+	long EnsureChannelActive();
 	void InitDefaultComParams();
 	void CopyWorkingToActive();
 	void CopyActiveToWorking();
@@ -119,6 +123,7 @@ private:
 	std::vector<PDU_PIN_DATA> m_pins;
 	unsigned long m_j1962Pins;
 	bool m_usePinSelect;
+	bool m_isSingleWireCan;
 
 	// J2534 specific
 	unsigned long m_deviceID;
@@ -126,4 +131,7 @@ private:
 	unsigned long m_j2534ProtocolID;
 	unsigned long m_channelID;
 	bool m_channelShared;
+	PassThruChannelManager::ChannelKey m_channelKey;
+	unsigned long m_channelFlags = 0;
+	bool m_channelManaged = false;
 };

@@ -39,6 +39,38 @@ namespace
 			return {};
 		}
 
+		// GMLAN extended addressing (non-raw): payload[0] is the target/
+		// extended address byte (e.g. 0xFE) and stays in front of the ISO-TP
+		// PCI. If the caller already included a PCI byte after it, pass the
+		// frame through (truncated to 8 bytes); otherwise insert the PCI.
+		if (!rawMode && payload.size() >= 2 && payload[0] == 0xFE)
+		{
+			const bool hasPci = ((payload[1] & 0xF0) == 0x10) ||
+				((payload[1] & 0xF0) == 0x00 && payload[1] == payload.size() - 2);
+			std::vector<UNUM8> extFrame;
+			if (hasPci)
+			{
+				size_t n = std::min<size_t>(payload.size(), 8);
+				extFrame.assign(payload.begin(), payload.begin() + n);
+			}
+			else if (payload.size() - 1 <= 6)
+			{
+				extFrame.push_back(0xFE);
+				extFrame.push_back(static_cast<UNUM8>(payload.size() - 1));
+				extFrame.insert(extFrame.end(), payload.begin() + 1, payload.end());
+			}
+			else
+			{
+				size_t dataLen = payload.size() - 1;
+				extFrame.push_back(0xFE);
+				extFrame.push_back(static_cast<UNUM8>(0x10 | ((dataLen >> 8) & 0x0F)));
+				extFrame.push_back(static_cast<UNUM8>(dataLen & 0xFF));
+				extFrame.insert(extFrame.end(), payload.begin() + 1, payload.begin() + 6);
+			}
+			result.insert(result.end(), extFrame.begin(), extFrame.end());
+			return result;
+		}
+
 		std::vector<UNUM8> frame;
 		if (payload.size() <= 7)
 		{
@@ -90,6 +122,13 @@ namespace
 long ISO15765ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 {
 	long ret = STATUS_NOERROR;
+
+	// GMLAN SW-CAN high-voltage wakeup is a J2534 TxFlag pulse, not a CAN frame.
+	if (IsGmlanHighVoltageWakeup())
+	{
+		return SendGmlanHighVoltageWakeup(channelID);
+	}
+
 	const auto firstFrame = BuildFirstFrame(m_CoPData, m_rawMode, ApplyTxFlags());
 	if (firstFrame.empty())
 	{
@@ -173,6 +212,10 @@ long ISO15765ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pE
 
 	if (m_CopCtrlData.NumSendCycles > 0 || m_CopCtrlData.NumSendCycles == -1)
 	{
+		if (IsGmlanHighVoltageWakeup())
+		{
+			return SendGmlanHighVoltageWakeup(channelID);
+		}
 		const auto firstFrame = BuildFirstFrame(m_CoPData, m_rawMode, ApplyTxFlags());
 		if (!firstFrame.empty())
 		{

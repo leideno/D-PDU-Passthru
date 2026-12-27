@@ -71,6 +71,12 @@ ComPrimitive::~ComPrimitive()
 	StopPeriodicTx();
 }
 
+std::mutex& ComPrimitive::IoMutex()
+{
+	static std::mutex s_ioMutex;
+	return s_ioMutex;
+}
+
 UNUM32 ComPrimitive::getHandle()
 {
 	return m_hCoP;
@@ -183,6 +189,36 @@ void ComPrimitive::GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData
 	}
 
 	pEvt = evt.release();
+}
+
+bool ComPrimitive::IsGmlanHighVoltageWakeup() const
+{
+	if (m_j2534ProtocolID != SW_CAN_PS && m_j2534ProtocolID != SW_ISO15765_PS)
+	{
+		return false;
+	}
+	return m_CoPData.size() >= 4 && m_CoPData[0] == 0x00 && m_CoPData[1] == 0x00 &&
+		m_CoPData[2] == 0x01 && m_CoPData[3] == 0x00;
+}
+
+long ComPrimitive::SendGmlanHighVoltageWakeup(unsigned long channelID)
+{
+	PASSTHRU_MSG msg = { m_j2534ProtocolID, 0, SW_CAN_HV_TX, 0, 4, 4, { 0x00, 0x00, 0x01, 0x00 } };
+	unsigned long numMsgs = 1;
+	long ret = _PassThruWriteMsgs(channelID, &msg, &numMsgs, 250);
+	if (ret == STATUS_NOERROR)
+	{
+		LOGGER.logInfo("ComPrimitive/Gmlan", "SW-CAN high-voltage wakeup sent on channel %u", channelID);
+		if (m_CopCtrlData.NumSendCycles != -1)
+		{
+			--m_CopCtrlData.NumSendCycles;
+		}
+	}
+	else
+	{
+		LOGGER.logWarn("ComPrimitive/Gmlan", "SW-CAN high-voltage wakeup failed %ld on channel %u", ret, channelID);
+	}
+	return ret;
 }
 
 unsigned long ComPrimitive::ApplyTxFlags() const
@@ -314,7 +350,11 @@ void ComPrimitive::PeriodicTxThread(unsigned long channelID)
 	while (m_periodicTxRunning.load())
 	{
 		PDU_EVENT_ITEM* pEvt = nullptr;
-		long ret = SendRecv(channelID, pEvt);
+		long ret;
+		{
+			std::lock_guard<std::mutex> ioLock(IoMutex());
+			ret = SendRecv(channelID, pEvt);
+		}
 
 		if (ret != STATUS_NOERROR)
 		{

@@ -33,6 +33,10 @@ public:
 	void Cancel(PDU_EVENT_ITEM*& pEvt);
 	void Destroy();
 
+	// Serializes all J2534 IO across CLLs (single physical device; bus
+	// switching must not race another CLL's in-flight read/write).
+	static std::mutex& IoMutex();
+
 	// Periodic TX support
 	void StartPeriodicTx(unsigned long channelID);
 	void StopPeriodicTx();
@@ -42,6 +46,9 @@ public:
 protected:
 	void GenerateStatusEvent(PDU_EVENT_ITEM*& pEvt);
 	void GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData, UNUM32 dataSize);
+	// GMLAN SW-CAN: Tech2Win signals a high-voltage wakeup with payload 00 00 01 00.
+	bool IsGmlanHighVoltageWakeup() const;
+	long SendGmlanHighVoltageWakeup(unsigned long channelID);
 	void SetLastError(T_PDU_ERR_EVT error) { m_lastError.store(error); }
 	unsigned long ApplyTxFlags() const;
 	bool MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UNUM32& acceptanceId) const;

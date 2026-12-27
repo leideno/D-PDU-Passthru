@@ -106,6 +106,8 @@
 #define SET_POLL_RESPONSE				0x8002		/*-2*/
 #define BECOME_MASTER					0x8003		/*-2*/
 
+#define GET_DEVICE_INFO				0x800C		/*-2 discovery, SAE J2534-2 s25 */
+#define GET_PROTOCOL_INFO				0x800D		/*-2 discovery, SAE J2534-2 s25 */
 /*******************************/
 /* Configuration Parameter IDs */
 /*******************************/
@@ -152,6 +154,13 @@
 
 // J2534-2
 #define CAN_MIXED_FORMAT			0x8000	/*-2*/
+// Discovery parameter IDs (GET_DEVICE_INFO / GET_PROTOCOL_INFO, SAE J2534-2 s25/26)
+#define DISCOVERY_ISO14230_SUPPORTED	0x00000004
+#define DISCOVERY_CAN_SUPPORTED		0x00000005
+#define DISCOVERY_ISO15765_SUPPORTED	0x00000006
+#define CAN_11_29_IDS_SUPPORTED		0x00000010
+#define CAN_MIXED_FORMAT_SUPPORTED	0x00000011
+#define MAX_FLOW_CONTROL_FILTER		0x00000012
 #define J1962_PINS					0x8001	/*-2*/
 #define SW_CAN_HS_DATA_RATE			0x8010	/*-2*/
 #define SW_CAN_SPEEDCHANGE_ENABLE	0x8011	/*-2*/
@@ -436,6 +445,19 @@ typedef struct _SCONFIG_LIST
 	unsigned long NumOfParams;		// Number of SCONFIG elements
 	SCONFIG *ConfigPtr;				// Array of SCONFIG
 } SCONFIG_LIST;
+
+typedef struct _SPARAM
+{
+	unsigned long Parameter;		// Name of parameter
+	unsigned long Value;			// Value of the parameter (output)
+	unsigned long Supported;		// 1 = supported, 0 = NOT_SUPPORTED (output)
+} SPARAM;
+
+typedef struct _SPARAM_LIST
+{
+	unsigned long NumOfParams;		// Number of SPARAM elements
+	SPARAM *Params;					// Array of SPARAM
+} SPARAM_LIST;
 
 typedef struct _SBYTE_ARRAY
 {

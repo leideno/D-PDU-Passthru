@@ -245,6 +245,7 @@ T_PDU_ERROR __stdcall PDUDestruct()
 	{
 		cll->Disconnect();
 	}
+	PassThruChannelManager::Instance().Reset();
 
 	{
 		std::lock_guard<std::mutex> lock(g_apiLock);
@@ -337,6 +338,7 @@ T_PDU_ERROR __stdcall PDUModuleDisconnect(UNUM32 hMod)
 	LOGGER.logInfo("PDUModuleDisconnect", "hMod %u", hMod);
 
 	T_PDU_ERROR ret = PDU_STATUS_NOERROR;
+	PassThruChannelManager::Instance().Reset();
 	if (m_deviceOpen && _PassThruClose != nullptr)
 	{
 		long ptret = _PassThruClose(m_deviceID);
