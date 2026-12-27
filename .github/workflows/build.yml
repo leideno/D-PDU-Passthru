@@ -64,12 +64,7 @@ jobs:
 
     - name: Create GitHub Release
       if: startsWith(github.ref, 'refs/tags/v')
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        TAG="${{ github.ref_name }}"
-        if gh release view "$TAG" >/dev/null 2>&1; then
-          gh release upload "$TAG" D-PDU_Passthru_*.zip --clobber
-        else
-          gh release create "$TAG" --title "D-PDU Passthru $TAG" --generate-notes D-PDU_Passthru_*.zip
-        fi
+      uses: softprops/action-gh-release@v2
+      with:
+        files: D-PDU_Passthru_*.zip
+        generate_release_notes: true
