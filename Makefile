@@ -12,9 +12,8 @@
 
 CXX ?= g++
 BUILD_DIR ?= build
-# Post-1.0.0 development (v1.0.0 tagged on the pre-1.1.0 state). CI overrides
-# this with `git describe` output, so release builds carry the exact tag.
-BUILD_VERSION ?= 1.1.0-dev
+# CI overrides this with `git describe` output, so tag builds carry the exact tag.
+BUILD_VERSION ?= 1.1.0
 
 ifeq ($(ARCH),64)
   ARCH_FLAGS :=
