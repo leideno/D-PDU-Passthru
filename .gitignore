@@ -16,6 +16,8 @@ D-PDU_Passthru_*.zip
 **/*.ipdb
 **/*.tlog
 **/*.lastbuildstate
+HANDOVER.md
+icon.png
 
 # IDE
 *.user
@@ -23,3 +25,4 @@ D-PDU_Passthru_*.zip
 
 # Local reference copies of ISO/SAE standards (not redistributed)
 driver/docs/*.pdf
+*.csv
