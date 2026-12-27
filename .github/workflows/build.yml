@@ -8,6 +8,7 @@ on:
       - feature/*
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write  # Required for creating a release
@@ -50,3 +51,25 @@ jobs:
 
     - name: Create Release Package
       run: make release_pkg BUILD_VERSION="$BUILD_VERSION"
+
+    - name: Rename Release Package
+      run: mv D-PDU_Passthru_*.zip "D-PDU_Passthru_${BUILD_VERSION}.zip"
+
+    - name: Upload Release Package Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: D-PDU_Passthru_${{ env.BUILD_VERSION }}
+        path: D-PDU_Passthru_*.zip
+        if-no-files-found: error
+
+    - name: Create GitHub Release
+      if: startsWith(github.ref, 'refs/tags/v')
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        TAG="${{ github.ref_name }}"
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          gh release upload "$TAG" D-PDU_Passthru_*.zip --clobber
+        else
+          gh release create "$TAG" --title "D-PDU Passthru $TAG" --generate-notes D-PDU_Passthru_*.zip
+        fi
