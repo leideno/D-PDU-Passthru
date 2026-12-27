@@ -100,6 +100,10 @@ cmake -S . -B build -G "MinGW Makefiles"                              # MSYS2 MI
 
 Note a lone adapter on the bench cannot ACK CAN frames, so write timeouts with nothing connected are expected.
 
+## Credits
+
+This project is based on the initial D-PDU-to-J2534 implementation by **John Jocke** ([github.com/JohnJocke/dpdu-passthru](https://github.com/JohnJocke/dpdu-passthru)) — the original K-Line engine and core D-PDU structure are his. Since then it has been extended with J2534-2 pin selection, central channel management with bus switching, GMLAN SW-CAN/HS-CAN support, SAE J1850 VPW/PWM, Unique Response ID Table support, J2534-2 discovery, the GUI installer, and CI/release tooling.
+
 ## Known issues
 
 * Some J2534 drivers (and certain ECU/power wiring setups) may reject non-default pin pairs even with `J1962_PINS`; check `DPDUPassthru.log` for the driver's exact error text.
