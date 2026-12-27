@@ -673,6 +673,14 @@ T_PDU_ERROR __stdcall PDUCreateComLogicalLink(UNUM32 hMod, PDU_RSC_DATA* pRscDat
 		{
 			protocol = CLL_KW82;
 		}
+		else if (lower.find("j1850") != std::string::npos && lower.find("pwm") != std::string::npos)
+		{
+			protocol = CLL_J1850PWM;
+		}
+		else if (lower.find("j1850") != std::string::npos)
+		{
+			protocol = CLL_J1850VPW;
+		}
 		else if (lower.find("iso_15765") != std::string::npos || lower.find("iso15765") != std::string::npos)
 		{
 			protocol = CLL_ISO15765;

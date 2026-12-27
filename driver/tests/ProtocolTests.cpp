@@ -5,6 +5,7 @@
 #include "ISO14230ComPrimitive.h"
 #include "CANComPrimitive.h"
 #include "KW82ComPrimitive.h"
+#include "J1850ComPrimitive.h"
 #include "ComLogicalLink.h"
 #include "Logger.h"
 #include "pdu_api.h"
@@ -940,6 +941,63 @@ bool TestGmlanBusSwitching()
     return !g_testFailed;
 }
 
+// Test SAE J1850 VPW: pin-select connect on pin 2, idempotent reconnect, SendRecv
+bool TestJ1850Vpw()
+{
+    std::cout << "\n=== Test J1850 VPW ===" << std::endl;
+    g_testFailed = false;
+
+    SetupMockJ2534();
+    unsigned long deviceID = 0;
+    MockPassThruOpen(nullptr, &deviceID);
+
+    PDU_PIN_DATA vpwPin[] = { { 2, 0x54 } }; // as sent by Tech2Win for SAE_J2190_on_SAE_J1850_VPW
+    ComLogicalLink cll(1, 1, deviceID, CLL_J1850VPW, nullptr, true, vpwPin, 1);
+    TEST_ASSERT_EQ(cll.Connect(), STATUS_NOERROR, "J1850VPW_PS connect succeeds");
+    TEST_ASSERT_EQ(cll.Connect(), STATUS_NOERROR, "second Connect is idempotent");
+
+    unsigned long channelID = g_mockDevice->channels.begin()->first;
+    auto* channel = g_mockDevice->channels[channelID].get();
+    TEST_ASSERT_EQ(channel->protocolID, (unsigned long)J1850VPW_PS, "J1850VPW_PS protocol used");
+    TEST_ASSERT_EQ(channel->config[J1962_PINS], (unsigned long)0x0200, "J1962_PINS = 0x0200 (pin 2)");
+    TEST_ASSERT_EQ(channel->baudRate, (unsigned long)10400, "VPW baud defaults to 10400");
+
+    PDU_COP_CTRL_DATA ctrl = {};
+    ctrl.NumSendCycles = 1;
+    ctrl.NumReceiveCycles = 1;
+    std::vector<UNUM8> frame = { 0x6C, 0xF0, 0x01, 0x20 };
+    J1850ComPrimitive cop(PDU_COPT_SENDRECV, (UNUM32)frame.size(), frame.data(), &ctrl, nullptr, J1850VPW);
+    cop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
+
+    PASSTHRU_MSG rxMsg = { 0 };
+    rxMsg.ProtocolID = J1850VPW_PS;
+    rxMsg.DataSize = 4;
+    rxMsg.Data[0] = 0x4C; rxMsg.Data[1] = 0xF0; rxMsg.Data[2] = 0x01; rxMsg.Data[3] = 0x60;
+    g_mockDevice->PushRxMessage(channelID, rxMsg);
+
+    PDU_EVENT_ITEM* pEvt = nullptr;
+    TEST_ASSERT_EQ(cop.SendRecv(channelID, pEvt), STATUS_NOERROR, "J1850 SendRecv succeeds");
+    TEST_ASSERT(!channel->txHistory.empty(), "J1850 frame written");
+    if (!channel->txHistory.empty())
+    {
+        const auto& msg = channel->txHistory.back().msg;
+        TEST_ASSERT_EQ(msg.ProtocolID, (unsigned long)J1850VPW_PS, "TX uses J1850VPW_PS ProtocolID");
+        TEST_ASSERT_EQ((unsigned long)msg.DataSize, (unsigned long)4, "TX frame is 4 bytes");
+        TEST_ASSERT_EQ((int)msg.Data[0], 0x6C, "TX frame header byte preserved");
+    }
+    TEST_ASSERT(pEvt != nullptr, "Result event generated");
+    if (pEvt)
+    {
+        auto* pRes = static_cast<PDU_RESULT_DATA*>(pEvt->pData);
+        TEST_ASSERT_EQ(pRes->NumDataBytes, 4, "RX frame is 4 bytes");
+        TEST_ASSERT_EQ((int)pRes->pDataBytes[3], 0x60, "RX payload byte preserved");
+        TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+    }
+
+    cll.Disconnect();
+    return !g_testFailed;
+}
+
 // Main test runner
 int main()
 {
@@ -990,6 +1048,7 @@ int main()
     runTest(TestSharedPinChannel, "Shared Pin Channel");
     runTest(TestGmlanSwCan, "GMLAN SW-CAN");
     runTest(TestGmlanBusSwitching, "GMLAN Bus Switching");
+    runTest(TestJ1850Vpw, "J1850 VPW");
     runTest(TestApiComLogicalLinkLifecycle, "API ComLogicalLink Lifecycle");
     runTest(TestNullControlData, "Null Control Data");
     runTest(TestControlDataDeepCopy, "Control Data Deep Copy");

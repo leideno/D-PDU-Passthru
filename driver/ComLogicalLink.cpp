@@ -13,6 +13,7 @@
 #include "ISO9141ComPrimitive.h"
 #include "ISO15765ComPrimitive.h"
 #include "KW82ComPrimitive.h"
+#include "J1850ComPrimitive.h"
 #include "DelayComPrimitive.h"
 
 #include <thread>
@@ -112,6 +113,31 @@ ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID,
 			m_usePinSelect = true;
 		}
 	}
+	else if (m_protocol == CLL_J1850VPW)
+	{
+		// J1850 VPW: single bus pin (DLC pin 2 on GM Class 2). Pin type IDs
+		// vary (Tech2Win uses 0x54), so fall back to the first pin number.
+		UNUM32 vpwPin = singlePin != 0 ? singlePin : (m_pins.empty() ? 0 : m_pins.front().DLCPinNumber);
+		if (vpwPin != 0)
+		{
+			m_j1962Pins = (vpwPin << 8);
+			m_usePinSelect = true;
+		}
+	}
+	else if (m_protocol == CLL_J1850PWM)
+	{
+		// J1850 PWM (Ford SCP): differential pair, VPW/PWM+ on pin 2, PWM- on pin 10.
+		if (hiPin != 0 && loPin != 0)
+		{
+			m_j1962Pins = (hiPin << 8) | loPin;
+			m_usePinSelect = true;
+		}
+		else if (m_pins.size() >= 2)
+		{
+			m_j1962Pins = (m_pins[0].DLCPinNumber << 8) | m_pins[1].DLCPinNumber;
+			m_usePinSelect = true;
+		}
+	}
 	else if (m_protocol == CLL_ISO14230 || m_protocol == CLL_ISO9141 || m_protocol == CLL_KW82)
 	{
 		// K-Line on a non-default pin (default J2534-1 K-line is pin 7).
@@ -139,6 +165,12 @@ ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID,
 		break;
 	case CLL_ISO15765:
 		m_protocolID = ISO15765;
+		break;
+	case CLL_J1850VPW:
+		m_protocolID = J1850VPW;
+		break;
+	case CLL_J1850PWM:
+		m_protocolID = J1850PWM;
 		break;
 	default:
 		m_protocolID = 0;
@@ -175,6 +207,14 @@ UNUM32 ComLogicalLink::DefaultBaudrate() const
 	if (m_protocol == CLL_KW82)
 	{
 		return 8192;
+	}
+	if (m_protocol == CLL_J1850VPW)
+	{
+		return 10400; // SAE J1850 VPW
+	}
+	if (m_protocol == CLL_J1850PWM)
+	{
+		return 41666; // SAE J1850 PWM
 	}
 	if (m_protocol == CLL_CAN || m_protocol == CLL_ISO15765)
 	{
@@ -321,7 +361,10 @@ long ComLogicalLink::Connect()
 {
 	if (m_status.load() != PDU_CLLST_OFFLINE)
 	{
-		return ERR_CHANNEL_IN_USE;
+		// Already connected (e.g. StartMsgFilters auto-connected, or the
+		// host calls PDUConnect twice). Tech2Win expects success here.
+		LOGGER.logInfo("ComLogicalLink/Connect", "already connected on channel %u, returning success", m_channelID);
+		return STATUS_NOERROR;
 	}
 
 	// ISO 22900-2 Table 24: PDUConnect copies working ComParams into the active buffer.
@@ -347,6 +390,14 @@ long ComLogicalLink::Connect()
 				? ((m_protocol == CLL_ISO14230) ? ISO14230_PS : ISO9141_PS)
 				: m_protocolID;
 			flags = ISO9141_NO_CHECKSUM;
+			break;
+		case CLL_J1850VPW:
+			proto = (usePinSelect && m_j1962Pins != 0) ? J1850VPW_PS : m_protocolID;
+			flags = 0;
+			break;
+		case CLL_J1850PWM:
+			proto = (usePinSelect && m_j1962Pins != 0) ? J1850PWM_PS : m_protocolID;
+			flags = 0;
 			break;
 		case CLL_CAN:
 		case CLL_ISO15765:
@@ -876,6 +927,10 @@ UNUM32 ComLogicalLink::StartComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNU
 			break;
 		case CLL_ISO15765:
 			cop = std::make_shared<ISO15765ComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID);
+			break;
+		case CLL_J1850VPW:
+		case CLL_J1850PWM:
+			cop = std::make_shared<J1850ComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID);
 			break;
 		default:
 			LOGGER.logError("ComLogicalLink/StartComPrimitive", "Invalid protocol %u", m_protocol);

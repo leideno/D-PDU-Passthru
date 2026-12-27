@@ -20,7 +20,9 @@ enum Protocol
 	CLL_KW82 = 0x02,
 	CLL_CAN = 0x03,
 	CLL_ISO15765 = 0x04,
-	CLL_ISO9141 = 0x05
+	CLL_ISO9141 = 0x05,
+	CLL_J1850VPW = 0x06,
+	CLL_J1850PWM = 0x07
 };
 
 class ComLogicalLink
