@@ -274,12 +274,14 @@ void ComLogicalLink::CopyWorkingToActive()
 {
 	std::lock_guard<std::mutex> lock(m_paramLock);
 	m_activeComParams = m_workingComParams;
+	m_activeUniqueResp = m_workingUniqueResp;
 }
 
 void ComLogicalLink::CopyActiveToWorking()
 {
 	std::lock_guard<std::mutex> lock(m_paramLock);
 	m_workingComParams = m_activeComParams;
+	m_workingUniqueResp = m_activeUniqueResp;
 }
 
 T_PDU_ERROR ComLogicalLink::GetComParam(UNUM32 paramId, PDU_PARAM_ITEM** pParamItem)
@@ -325,6 +327,13 @@ T_PDU_ERROR ComLogicalLink::SetComParam(PDU_PARAM_ITEM* pParamItem)
 		return PDU_ERR_INVALID_PARAMETERS;
 	}
 
+	// ISO 22900-2: PDU_PC_UNIQUE_ID ComParams may only be used with the
+	// Unique Response ID Table functions, never PDUSetComParam.
+	if (pParamItem->ComParamClass == PDU_PC_UNIQUE_ID)
+	{
+		return PDU_ERR_INVALID_PARAMETERS;
+	}
+
 	UNUM32 value = 0;
 	if (pParamItem->ComParamDataType == PDU_PT_UNUM32)
 	{
@@ -355,6 +364,140 @@ T_PDU_ERROR ComLogicalLink::SetComParam(PDU_PARAM_ITEM* pParamItem)
 	// Physical ComParams take effect on PDUConnect / PDU_COPT_UPDATEPARAM; do not push them to
 	// the J2534 channel on every SetComParam while communication is running.
 	return PDU_STATUS_NOERROR;
+}
+
+T_PDU_ERROR ComLogicalLink::SetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM* pTable)
+{
+	if (m_protocol != CLL_CAN && m_protocol != CLL_ISO15765)
+	{
+		return PDU_ERR_ID_NOT_SUPPORTED;
+	}
+	if (pTable == nullptr || pTable->ItemType != PDU_IT_UNIQUE_RESP_ID_TABLE ||
+		(pTable->NumEntries > 0 && pTable->pUniqueData == nullptr))
+	{
+		return PDU_ERR_INVALID_PARAMETERS;
+	}
+
+	std::vector<UniqueRespEntry> working;
+	working.reserve(pTable->NumEntries);
+	for (UNUM32 i = 0; i < pTable->NumEntries; ++i)
+	{
+		const PDU_ECU_UNIQUE_RESP_DATA& src = pTable->pUniqueData[i];
+		if (src.NumParamItems > 0 && src.pParams == nullptr)
+		{
+			return PDU_ERR_INVALID_PARAMETERS;
+		}
+		UniqueRespEntry entry;
+		entry.id = src.UniqueRespIdentifier;
+		for (UNUM32 j = 0; j < src.NumParamItems; ++j)
+		{
+			const PDU_PARAM_ITEM& param = src.pParams[j];
+			if (param.ComParamClass != PDU_PC_UNIQUE_ID || param.pComParamData == nullptr)
+			{
+				return PDU_ERR_INVALID_PARAMETERS;
+			}
+			UNUM32 value = 0;
+			if (param.ComParamDataType == PDU_PT_UNUM32)
+			{
+				value = *static_cast<const UNUM32*>(param.pComParamData);
+			}
+			else if (param.ComParamDataType == PDU_PT_UNUM16)
+			{
+				value = *static_cast<const UNUM16*>(param.pComParamData);
+			}
+			else if (param.ComParamDataType == PDU_PT_UNUM8)
+			{
+				value = *static_cast<const UNUM8*>(param.pComParamData);
+			}
+			else
+			{
+				return PDU_ERR_INVALID_PARAMETERS;
+			}
+			entry.params.push_back({ param.ComParamId, value });
+			entry.paramsByName[ComParamKey(param.ComParamId)] = value;
+		}
+		working.push_back(std::move(entry));
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(m_paramLock);
+		m_workingUniqueResp = std::move(working);
+	}
+	LOGGER.logInfo("ComLogicalLink/SetUniqueRespIdTable", "stored %u entries (working buffer)", pTable->NumEntries);
+	return PDU_STATUS_NOERROR;
+}
+
+T_PDU_ERROR ComLogicalLink::GetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM** pOut)
+{
+	if (pOut == nullptr)
+	{
+		return PDU_ERR_INVALID_PARAMETERS;
+	}
+	*pOut = nullptr;
+	if (m_protocol != CLL_CAN && m_protocol != CLL_ISO15765)
+	{
+		return PDU_ERR_ID_NOT_SUPPORTED;
+	}
+
+	// Deep copy of the working table, freed by PDUDestroyItem
+	// (PDU_IT_UNIQUE_RESP_ID_TABLE). Before any Set call, spec requires a
+	// single entry with UniqueRespIdentifier = PDU_ID_UNDEF.
+	auto* item = new PDU_UNIQUE_RESP_ID_TABLE_ITEM;
+	item->ItemType = PDU_IT_UNIQUE_RESP_ID_TABLE;
+
+	std::lock_guard<std::mutex> lock(m_paramLock);
+	if (m_workingUniqueResp.empty())
+	{
+		item->NumEntries = 1;
+		item->pUniqueData = new PDU_ECU_UNIQUE_RESP_DATA[1];
+		item->pUniqueData[0] = { PDU_ID_UNDEF, 0, nullptr };
+	}
+	else
+	{
+		item->NumEntries = static_cast<UNUM32>(m_workingUniqueResp.size());
+		item->pUniqueData = new PDU_ECU_UNIQUE_RESP_DATA[item->NumEntries];
+		for (UNUM32 i = 0; i < item->NumEntries; ++i)
+		{
+			const UniqueRespEntry& src = m_workingUniqueResp[i];
+			item->pUniqueData[i].UniqueRespIdentifier = src.id;
+			item->pUniqueData[i].NumParamItems = static_cast<UNUM32>(src.params.size());
+			item->pUniqueData[i].pParams = item->pUniqueData[i].NumParamItems
+				? new PDU_PARAM_ITEM[item->pUniqueData[i].NumParamItems] : nullptr;
+			for (UNUM32 j = 0; j < item->pUniqueData[i].NumParamItems; ++j)
+			{
+				PDU_PARAM_ITEM& dst = item->pUniqueData[i].pParams[j];
+				auto* data = new UNUM8[sizeof(UNUM32)];
+				memcpy(data, &src.params[j].value, sizeof(UNUM32));
+				dst.ItemType = PDU_IT_PARAM;
+				dst.ComParamId = src.params[j].id;
+				dst.ComParamDataType = PDU_PT_UNUM32;
+				dst.ComParamClass = PDU_PC_UNIQUE_ID;
+				dst.pComParamData = data;
+			}
+		}
+	}
+
+	*pOut = item;
+	return PDU_STATUS_NOERROR;
+}
+
+std::vector<ComPrimitive::UniqueRespEntry> ComLogicalLink::UniqueRespSnapshot(bool working) const
+{
+	std::vector<ComPrimitive::UniqueRespEntry> out;
+	std::lock_guard<std::mutex> lock(m_paramLock);
+	const auto& srcTable = working ? m_workingUniqueResp : m_activeUniqueResp;
+	out.reserve(srcTable.size());
+	for (const auto& e : srcTable)
+	{
+		ComPrimitive::UniqueRespEntry dst;
+		dst.Id = e.id;
+		auto usdt = e.paramsByName.find("CP_CanRespUSDTId");
+		if (usdt != e.paramsByName.end()) { dst.HasUsdtId = true; dst.UsdtId = usdt->second; }
+		auto uudt = e.paramsByName.find("CP_CanRespUUDTId");
+		if (uudt != e.paramsByName.end()) { dst.HasUudtId = true; dst.UudtId = uudt->second; }
+		out.push_back(dst);
+	}
+	return out;
 }
 
 long ComLogicalLink::Connect()
@@ -894,6 +1037,11 @@ UNUM32 ComLogicalLink::StartComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNU
 		return 0;
 	}
 
+	// Snapshot the Unique Response ID Table for this CoP before any buffer
+	// juggling below: TempParamUpdate=1 attaches the working table, else active.
+	const bool useWorkingUnique = pCopCtrlData != nullptr && pCopCtrlData->TempParamUpdate == 1;
+	auto uniqueSnapshot = UniqueRespSnapshot(useWorkingUnique);
+
 	// ISO 22900-2 9.4.17.2: TempParamUpdate attaches the working buffer to the CoP and
 	// immediately restores the working buffer to the active buffer.
 	if (pCopCtrlData != nullptr && pCopCtrlData->TempParamUpdate == 1)
@@ -941,6 +1089,7 @@ UNUM32 ComLogicalLink::StartComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNU
 
 	cop->SetRawMode(m_rawMode);
 	cop->SetJ2534ProtocolId(m_j2534ProtocolID);
+	cop->SetUniqueRespTable(std::move(uniqueSnapshot));
 
 	// ComParam buffer operations are executed when the UPDATEPARAM/RESTORE_PARAM CoP is queued.
 	if (CoPType == PDU_COPT_UPDATEPARAM)

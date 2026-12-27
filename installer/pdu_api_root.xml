@@ -4,7 +4,7 @@
   <MVCI_PDU_API>
     <SHORT_NAME>DPDU_PASSTHRU</SHORT_NAME>
     <DESCRIPTION>D-PDU To J2534-Passthru</DESCRIPTION>
-    <SUPPLIER_NAME>github.com/JohnJocke</SUPPLIER_NAME>
+    <SUPPLIER_NAME>github.com/leideno</SUPPLIER_NAME>
     <LIBRARY_FILE URI="file://C:\Program Files (x86)\D-PDU Passthru\DPDUPassthru.dll"/>
     <MODULE_DESCRIPTION_FILE URI="file://C:\Program Files (x86)\D-PDU Passthru\MDF_DPDU.xml"/>
   </MVCI_PDU_API>

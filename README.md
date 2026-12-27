@@ -4,7 +4,7 @@ A 32-bit **ISO 22900-2 (D-PDU API)** to **SAE J2534** shim. It lets D-PDU diagno
 
 The primary validated host is **GM Tech2Win**, but the implementation follows ISO 22900-2 and SAE J2534-1/-2 rather than hard-coding Tech2Win behaviour.
 
-**Current version: 1.1.0**
+**Current version: 1.2.0**
 
 ## Status
 
@@ -18,7 +18,8 @@ The primary validated host is **GM Tech2Win**, but the implementation follows IS
 | MDF | `MDF_DPDU.xml` ships with the driver (module `DPDU_PASSTHRU`, standard ISO 22900-2 Annex B protocol names) |
 | Trace & config tools | Dedicated trace window with error/warning highlighting, CSV/JSON export, abortable auto-close; GUI settings editor with desktop shortcut |
 | Virtual vehicle | `VirtualVehicle.exe` (in the release zip) turns a second J2534 adapter into a Saab NG ECU responder (HS-CAN engine/transmission, SW-CAN body module) for bench testing without a car |
-| Not implemented | `UniqueRespIdTable`, DoIP, SCI, CAN FD, strict P1/P2/P3 timing enforcement, CDF files |
+| Unique Response ID Table | Implemented for CAN/ISO15765 (working/active tables, result stamping by response CAN ID, expected-response filtering); K-Line/J1850 return `PDU_ERR_ID_NOT_SUPPORTED` |
+| Not implemented | DoIP, SCI, CAN FD, strict P1/P2/P3 timing enforcement, CDF files |
 
 J2534 implementations differ in which protocols, filters and pin mappings they support; the trace log reports any rejected J2534 call along with the driver's error text.
 

@@ -998,6 +998,100 @@ bool TestJ1850Vpw()
     return !g_testFailed;
 }
 
+// Test Unique Response ID Table (ISO 22900-2 s9.4.27/28, CAN subset)
+bool TestUniqueRespIdTable()
+{
+    std::cout << "\n=== Test UniqueRespIdTable ===" << std::endl;
+    g_testFailed = false;
+
+    SetupMockJ2534();
+    unsigned long deviceID = 0;
+    MockPassThruOpen(nullptr, &deviceID);
+
+    UNUM32 usdtParamId = RegisterPduObject(PDU_OBJT_COMPARAM, "CP_CanRespUSDTId");
+    TEST_ASSERT(usdtParamId != PDU_ID_UNDEF, "CP_CanRespUSDTId registered");
+
+    PDU_PIN_DATA pins[] = { { 6, 0x50 }, { 14, 0x51 } };
+    ComLogicalLink cll(1, 1, deviceID, CLL_ISO15765, nullptr, true, pins, 2);
+
+    // Before any Set: one default entry with PDU_ID_UNDEF (spec 9.4.27)
+    PDU_UNIQUE_RESP_ID_TABLE_ITEM* got = nullptr;
+    TEST_ASSERT_EQ(cll.GetUniqueRespIdTable(&got), PDU_STATUS_NOERROR, "GetUniqueRespIdTable before Set");
+    TEST_ASSERT(got != nullptr && got->NumEntries == 1 && got->pUniqueData[0].UniqueRespIdentifier == PDU_ID_UNDEF,
+        "Default entry is PDU_ID_UNDEF");
+    if (got) PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(got));
+
+    // Install a table: ECU variant 0x1111 responds on CAN ID 0x7E8
+    static UNUM32 respIdValue = 0x7E8;
+    PDU_PARAM_ITEM param = {};
+    param.ItemType = PDU_IT_PARAM;
+    param.ComParamId = usdtParamId;
+    param.ComParamDataType = PDU_PT_UNUM32;
+    param.ComParamClass = PDU_PC_UNIQUE_ID;
+    param.pComParamData = &respIdValue;
+
+    PDU_ECU_UNIQUE_RESP_DATA entry = {};
+    entry.UniqueRespIdentifier = 0x1111;
+    entry.NumParamItems = 1;
+    entry.pParams = &param;
+
+    PDU_UNIQUE_RESP_ID_TABLE_ITEM table = {};
+    table.ItemType = PDU_IT_UNIQUE_RESP_ID_TABLE;
+    table.NumEntries = 1;
+    table.pUniqueData = &entry;
+
+    TEST_ASSERT_EQ(cll.SetUniqueRespIdTable(&table), PDU_STATUS_NOERROR, "SetUniqueRespIdTable succeeds");
+
+    got = nullptr;
+    TEST_ASSERT_EQ(cll.GetUniqueRespIdTable(&got), PDU_STATUS_NOERROR, "GetUniqueRespIdTable after Set");
+    TEST_ASSERT(got != nullptr && got->NumEntries == 1 && got->pUniqueData[0].UniqueRespIdentifier == 0x1111,
+        "Installed entry round-trips");
+    if (got) PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(got));
+
+    TEST_ASSERT_EQ(cll.Connect(), STATUS_NOERROR, "CLL connects (activates working table)");
+
+    unsigned long channelID = g_mockDevice->channels.begin()->first;
+
+    PASSTHRU_MSG rxMsg = { 0 };
+    rxMsg.ProtocolID = ISO15765_PS;
+    rxMsg.DataSize = 7;
+    rxMsg.Data[0] = 0x00; rxMsg.Data[1] = 0x00; rxMsg.Data[2] = 0x07; rxMsg.Data[3] = 0xE8;
+    rxMsg.Data[4] = 0x62; rxMsg.Data[5] = 0xF1; rxMsg.Data[6] = 0x90;
+    g_mockDevice->PushRxMessage(channelID, rxMsg);
+
+    PDU_COP_CTRL_DATA ctrl = {};
+    ctrl.NumSendCycles = 1;
+    ctrl.NumReceiveCycles = 1;
+    std::vector<UNUM8> frame = { 0x00, 0x00, 0x07, 0xE0, 0x22, 0xF1, 0x90 };
+    UNUM32 hCoP = cll.StartComPrimitive(PDU_COPT_SENDRECV, (UNUM32)frame.size(), frame.data(), &ctrl, nullptr);
+    TEST_ASSERT(hCoP != 0, "CoP created");
+
+    PDU_EVENT_ITEM* resultEvt = nullptr;
+    for (int i = 0; i < 100 && !resultEvt; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        PDU_EVENT_ITEM* evt = nullptr;
+        if (cll.GetEvent(evt) && evt && evt->ItemType == PDU_IT_RESULT)
+        {
+            resultEvt = evt;
+        }
+        else if (evt)
+        {
+            TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(evt));
+        }
+    }
+    TEST_ASSERT(resultEvt != nullptr, "Result event received");
+    if (resultEvt)
+    {
+        auto* pRes = static_cast<PDU_RESULT_DATA*>(resultEvt->pData);
+        TEST_ASSERT_EQ(pRes->UniqueRespIdentifier, (UNUM32)0x1111, "Result stamped with UniqueRespIdentifier 0x1111");
+        TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(resultEvt));
+    }
+
+    cll.Disconnect();
+    return !g_testFailed;
+}
+
 // Main test runner
 int main()
 {
@@ -1049,6 +1143,7 @@ int main()
     runTest(TestGmlanSwCan, "GMLAN SW-CAN");
     runTest(TestGmlanBusSwitching, "GMLAN Bus Switching");
     runTest(TestJ1850Vpw, "J1850 VPW");
+    runTest(TestUniqueRespIdTable, "UniqueRespIdTable");
     runTest(TestApiComLogicalLinkLifecycle, "API ComLogicalLink Lifecycle");
     runTest(TestNullControlData, "Null Control Data");
     runTest(TestControlDataDeepCopy, "Control Data Deep Copy");

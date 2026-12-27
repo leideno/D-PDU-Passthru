@@ -502,7 +502,7 @@ T_PDU_ERROR __stdcall PDUGetVersion(UNUM32 hMod, PDU_VERSION_DATA* pVersionData)
 	}
 
 	memset(pVersionData, 0, sizeof(*pVersionData));
-	strncpy_s(pVersionData->VendorName, sizeof(pVersionData->VendorName), "github.com/JohnJocke", _TRUNCATE);
+	strncpy_s(pVersionData->VendorName, sizeof(pVersionData->VendorName), "github.com/leideno", _TRUNCATE);
 	strncpy_s(pVersionData->HwName, sizeof(pVersionData->HwName), "J2534 D-PDU", _TRUNCATE);
 	strncpy_s(pVersionData->FwName, sizeof(pVersionData->FwName), "J2534 D-PDU", _TRUNCATE);
 	strncpy_s(pVersionData->PDUApiSwName, sizeof(pVersionData->PDUApiSwName), BUILD_VERSION, _TRUNCATE);
@@ -1038,6 +1038,27 @@ T_PDU_ERROR __stdcall PDUDestroyItem(PDU_ITEM* pItem)
 		delete pIt;
 		break;
 	}
+	case PDU_IT_UNIQUE_RESP_ID_TABLE:
+	{
+		auto* pIt = reinterpret_cast<PDU_UNIQUE_RESP_ID_TABLE_ITEM*>(pItem);
+		if (pIt->pUniqueData != nullptr)
+		{
+			for (UNUM32 i = 0; i < pIt->NumEntries; ++i)
+			{
+				if (pIt->pUniqueData[i].pParams != nullptr)
+				{
+					for (UNUM32 j = 0; j < pIt->pUniqueData[i].NumParamItems; ++j)
+					{
+						delete[] static_cast<UNUM8*>(pIt->pUniqueData[i].pParams[j].pComParamData);
+					}
+					delete[] pIt->pUniqueData[i].pParams;
+				}
+			}
+			delete[] pIt->pUniqueData;
+		}
+		delete pIt;
+		break;
+	}
 	case PDU_IT_MODULE_ID:
 	{
 		auto* pIt = reinterpret_cast<PDU_MODULE_ITEM*>(pItem);
@@ -1291,7 +1312,12 @@ T_PDU_ERROR __stdcall PDUGetUniqueRespIdTable(UNUM32 hMod, UNUM32 hCLL, PDU_UNIQ
 		return PDU_ERR_INVALID_PARAMETERS;
 	}
 	*pUniqueRespIdTable = nullptr;
-	return PDU_ERR_ID_NOT_SUPPORTED;
+	auto cll = FindCLL(hCLL);
+	if (cll == nullptr)
+	{
+		return PDU_ERR_INVALID_HANDLE;
+	}
+	return cll->GetUniqueRespIdTable(pUniqueRespIdTable);
 }
 
 T_PDU_ERROR __stdcall PDUSetUniqueRespIdTable(UNUM32 hMod, UNUM32 hCLL, PDU_UNIQUE_RESP_ID_TABLE_ITEM* pUniqueRespIdTable)
@@ -1300,5 +1326,14 @@ T_PDU_ERROR __stdcall PDUSetUniqueRespIdTable(UNUM32 hMod, UNUM32 hCLL, PDU_UNIQ
 	{
 		return PDU_ERR_PDUAPI_NOT_CONSTRUCTED;
 	}
-	return PDU_ERR_ID_NOT_SUPPORTED;
+	if (pUniqueRespIdTable == nullptr)
+	{
+		return PDU_ERR_INVALID_PARAMETERS;
+	}
+	auto cll = FindCLL(hCLL);
+	if (cll == nullptr)
+	{
+		return PDU_ERR_INVALID_HANDLE;
+	}
+	return cll->SetUniqueRespIdTable(pUniqueRespIdTable);
 }

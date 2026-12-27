@@ -11,6 +11,7 @@
 #include <sstream>
 #include <memory>
 #include <chrono>
+#include <algorithm>
 
 std::atomic<UNUM32> ComPrimitive::m_hCoPCtr{ 1 };
 
@@ -181,7 +182,7 @@ void ComPrimitive::GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData
 	pRes->TimestampFlags.NumFlagBytes = 0;
 	pRes->TimestampFlags.pFlagData = nullptr;
 	pRes->TxMsgDoneTimestamp = 0;
-	pRes->UniqueRespIdentifier = PDU_ID_UNDEF;
+	pRes->UniqueRespIdentifier = MatchUniqueRespId(pData, dataSize);
 
 	if (dataSize > 0 && pData != nullptr)
 	{
@@ -267,6 +268,40 @@ unsigned long ComPrimitive::ApplyTxFlags() const
 	return txFlags;
 }
 
+UNUM32 ComPrimitive::MatchUniqueRespId(const UNUM8* pData, UNUM32 dataSize) const
+{
+	if (m_uniqueRespTable.empty() || pData == nullptr)
+	{
+		return PDU_ID_UNDEF;
+	}
+	if (m_protocolID != CAN && m_protocolID != ISO15765)
+	{
+		return PDU_ID_UNDEF;
+	}
+	if (!m_rawMode)
+	{
+		// Non-raw results carry no CAN-ID prefix to match on; per ISO 22900-2
+		// Table 66 the first table entry is the default physical-response entry.
+		return m_uniqueRespTable.front().Id;
+	}
+	if (dataSize < 4)
+	{
+		return PDU_ID_UNDEF;
+	}
+	// Result data for CAN protocols starts with the 4-byte CAN ID (big-endian).
+	UNUM32 canId = (static_cast<UNUM32>(pData[0]) << 24) | (static_cast<UNUM32>(pData[1]) << 16) |
+		(static_cast<UNUM32>(pData[2]) << 8) | static_cast<UNUM32>(pData[3]);
+	for (const auto& e : m_uniqueRespTable)
+	{
+		if ((e.HasUsdtId && e.UsdtId == canId && canId != 0xFFFFFFFF) ||
+			(e.HasUudtId && e.UudtId == canId && canId != 0xFFFFFFFF))
+		{
+			return e.Id;
+		}
+	}
+	return PDU_ID_UNDEF;
+}
+
 bool ComPrimitive::MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UNUM32& acceptanceId) const
 {
 	if (m_expectedResponses.empty() || pData == nullptr)
@@ -291,10 +326,15 @@ bool ComPrimitive::MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UN
 			}
 		}
 
-		if (match && !expected.UniqueRespIds.empty())
+		if (match && !expected.UniqueRespIds.empty() && !m_uniqueRespTable.empty())
 		{
-			// UniqueRespIdentifier is not populated by the J2534 shim yet; accept the entry.
-			LOGGER.logInfo("ComPrimitive/MatchExpectedResponse", "UniqueRespIds configured but not evaluated");
+			UNUM32 matchedId = MatchUniqueRespId(pData, dataSize);
+			bool allowed = std::find(expected.UniqueRespIds.begin(), expected.UniqueRespIds.end(), matchedId) !=
+				expected.UniqueRespIds.end();
+			if (!allowed)
+			{
+				continue; // response belongs to a different ECU than this expected response accepts
+			}
 		}
 
 		if (match)

@@ -65,6 +65,10 @@ public:
 	T_PDU_ERROR GetComParam(UNUM32 paramId, PDU_PARAM_ITEM** pParamItem);
 	T_PDU_ERROR SetComParam(PDU_PARAM_ITEM* pParamItem);
 
+	// Unique Response ID Table (ISO 22900-2 s9.4.27/28), CAN/ISO15765 subset
+	T_PDU_ERROR SetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM* pTable);
+	T_PDU_ERROR GetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM** pOut);
+
 private:
 	void QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt);
 	void QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT error);
@@ -89,10 +93,22 @@ private:
 	static std::string ComParamKey(UNUM32 id);
 	static UNUM32 GetParam(const std::map<std::string, UNUM32>& buffer, const std::string& name, UNUM32 def);
 
-	std::mutex m_paramLock;
+	mutable std::mutex m_paramLock;
 	// ComParams are keyed by their MDF shortname when known, or "#<id>" for raw numeric IDs.
 	std::map<std::string, UNUM32> m_activeComParams;
 	std::map<std::string, UNUM32> m_workingComParams;
+
+	// Unique Response ID Table entries (guarded by m_paramLock).
+	struct UniqueRespParam { UNUM32 id; UNUM32 value; };
+	struct UniqueRespEntry
+	{
+		UNUM32 id = PDU_ID_UNDEF;
+		std::vector<UniqueRespParam> params;              // as installed (for Get)
+		std::map<std::string, UNUM32> paramsByName;     // shortname -> value (for matching)
+	};
+	std::vector<UniqueRespEntry> m_activeUniqueResp;
+	std::vector<UniqueRespEntry> m_workingUniqueResp;
+	std::vector<ComPrimitive::UniqueRespEntry> UniqueRespSnapshot(bool working) const;
 
 	std::mutex m_callbackLock;
 	CALLBACKFNC m_eventCallbackFnc;

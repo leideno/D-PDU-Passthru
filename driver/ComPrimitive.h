@@ -43,6 +43,17 @@ public:
 	void SetRawMode(bool rawMode) { m_rawMode = rawMode; }
 	void SetJ2534ProtocolId(unsigned long id) { m_j2534ProtocolID = id; }
 
+	// Unique Response ID Table snapshot (CAN response IDs to match on).
+	struct UniqueRespEntry
+	{
+		UNUM32 Id = PDU_ID_UNDEF;
+		bool HasUsdtId = false;
+		UNUM32 UsdtId = 0;
+		bool HasUudtId = false;
+		UNUM32 UudtId = 0;
+	};
+	void SetUniqueRespTable(std::vector<UniqueRespEntry> table) { m_uniqueRespTable = std::move(table); }
+
 protected:
 	void GenerateStatusEvent(PDU_EVENT_ITEM*& pEvt);
 	void GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData, UNUM32 dataSize);
@@ -52,6 +63,7 @@ protected:
 	void SetLastError(T_PDU_ERR_EVT error) { m_lastError.store(error); }
 	unsigned long ApplyTxFlags() const;
 	bool MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UNUM32& acceptanceId) const;
+	UNUM32 MatchUniqueRespId(const UNUM8* pData, UNUM32 dataSize) const;
 
 	// Periodic TX thread function
 	void PeriodicTxThread(unsigned long channelID);
@@ -81,6 +93,7 @@ protected:
 		std::vector<UNUM32> UniqueRespIds;
 	};
 	std::vector<OwnedExpectedResponse> m_expectedResponses;
+	std::vector<UniqueRespEntry> m_uniqueRespTable;
 
 	// Periodic TX
 	std::mutex m_periodicMutex;
