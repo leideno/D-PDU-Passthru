@@ -10,6 +10,7 @@ public:
 	static void SetAutoRestartComm(bool value);
 	static void SetShowDebugWindow(bool value);
 	static void SetDebugTrafficEnabled(bool value);
+	static void SetAllowSwCanPinFallback(bool value);
 	static void SetTraceCloseTimeout(int value);
 
 	static int TraceCloseTimeout;
@@ -18,5 +19,6 @@ public:
 	static bool AutoRestartComm;
 	static bool ShowDebugWindow;
 	static bool DebugTrafficEnabled;
+	static bool AllowSwCanPinFallback;
 };
 

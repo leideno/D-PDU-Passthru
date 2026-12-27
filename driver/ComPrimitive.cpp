@@ -72,9 +72,9 @@ ComPrimitive::~ComPrimitive()
 	StopPeriodicTx();
 }
 
-std::mutex& ComPrimitive::IoMutex()
+std::recursive_mutex& ComPrimitive::IoMutex()
 {
-	static std::mutex s_ioMutex;
+	static std::recursive_mutex s_ioMutex;
 	return s_ioMutex;
 }
 
@@ -392,8 +392,12 @@ void ComPrimitive::PeriodicTxThread(unsigned long channelID)
 		PDU_EVENT_ITEM* pEvt = nullptr;
 		long ret;
 		{
-			std::lock_guard<std::mutex> ioLock(IoMutex());
-			ret = SendRecv(channelID, pEvt);
+			std::lock_guard<std::recursive_mutex> ioLock(IoMutex());
+			// Re-resolve the channel through the owning CLL so a bus switch
+			// (which may have reused this channel ID for another bus) cannot
+			// silently redirect periodic frames to the wrong bus.
+			unsigned long ch = m_channelResolver ? m_channelResolver() : channelID;
+			ret = (ch != 0) ? SendRecv(ch, pEvt) : ERR_INVALID_CHANNEL_ID;
 		}
 
 		if (ret != STATUS_NOERROR)

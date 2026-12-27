@@ -6,6 +6,7 @@
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
+#include <functional>
 
 class ComPrimitive
 {
@@ -35,7 +36,10 @@ public:
 
 	// Serializes all J2534 IO across CLLs (single physical device; bus
 	// switching must not race another CLL's in-flight read/write).
-	static std::mutex& IoMutex();
+	// Recursive so primitives can yield between read slices while the
+	// owning ProcessCop holds its level.
+	static std::recursive_mutex& IoMutex();
+	void SetChannelResolver(std::function<unsigned long()> resolver) { m_channelResolver = std::move(resolver); }
 
 	// Periodic TX support
 	void StartPeriodicTx(unsigned long channelID);
@@ -94,6 +98,8 @@ protected:
 	};
 	std::vector<OwnedExpectedResponse> m_expectedResponses;
 	std::vector<UniqueRespEntry> m_uniqueRespTable;
+
+	std::function<unsigned long()> m_channelResolver;
 
 	// Periodic TX
 	std::mutex m_periodicMutex;

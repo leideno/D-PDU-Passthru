@@ -19,6 +19,7 @@ bool Settings::FixTesterpresentDestination = false;
 bool Settings::AutoRestartComm = false;
 bool Settings::ShowDebugWindow = true;
 bool Settings::DebugTrafficEnabled = false;
+bool Settings::AllowSwCanPinFallback = false;
 
 void Settings::Load()
 {
@@ -28,6 +29,7 @@ void Settings::Load()
     AutoRestartComm = GetPrivateProfileIntA("Settings", "AutoRestartComm", 0, path.c_str());
     ShowDebugWindow = GetPrivateProfileIntA("Settings", "ShowDebugWindow", 1, path.c_str());
     DebugTrafficEnabled = GetPrivateProfileIntA("Settings", "DebugTrafficEnabled", 0, path.c_str());
+    AllowSwCanPinFallback = GetPrivateProfileIntA("Settings", "AllowSwCanPinFallback", 0, path.c_str());
     TraceCloseTimeout = GetPrivateProfileIntA("Settings", "TraceCloseTimeout", 10, path.c_str());
     if (TraceCloseTimeout < 0 || TraceCloseTimeout > 3600)
     {
@@ -41,6 +43,7 @@ void Settings::Load()
     LOGGER.logInfo("Settings", "AutoRestartComm: %d", AutoRestartComm);
     LOGGER.logInfo("Settings", "ShowDebugWindow: %d", ShowDebugWindow);
     LOGGER.logInfo("Settings", "DebugTrafficEnabled: %d", DebugTrafficEnabled);
+    LOGGER.logInfo("Settings", "AllowSwCanPinFallback: %d", AllowSwCanPinFallback);
 }
 
 void Settings::Save()
@@ -54,6 +57,7 @@ void Settings::Save()
     WritePrivateProfileStringA("Settings", "AutoRestartComm", AutoRestartComm ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "ShowDebugWindow", ShowDebugWindow ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "DebugTrafficEnabled", DebugTrafficEnabled ? "1" : "0", path.c_str());
+    WritePrivateProfileStringA("Settings", "AllowSwCanPinFallback", AllowSwCanPinFallback ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "TraceCloseTimeout", std::to_string(TraceCloseTimeout).c_str(), path.c_str());
 }
 
@@ -84,6 +88,12 @@ void Settings::SetShowDebugWindow(bool value)
 void Settings::SetDebugTrafficEnabled(bool value)
 {
     DebugTrafficEnabled = value;
+    Save();
+}
+
+void Settings::SetAllowSwCanPinFallback(bool value)
+{
+    AllowSwCanPinFallback = value;
     Save();
 }
 

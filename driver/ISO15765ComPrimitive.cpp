@@ -9,6 +9,8 @@
 #include <vector>
 #include <algorithm>
 #include <memory>
+#include <thread>
+#include <chrono>
 
 constexpr int POLL_TIMEOUT_MS = 10;
 constexpr int TIMEOUT_MS = 1000;
@@ -101,6 +103,29 @@ namespace
 		return result;
 	}
 
+	// Read with an overall deadline, in short slices, yielding the global IO
+	// mutex between slices so other CLLs are not stalled behind this wait
+	// (ProcessCop holds one level; the per-slice lock is recursive).
+	long ReadResponse(unsigned long channelID, PASSTHRU_MSG& rxMsg, unsigned long totalTimeoutMs)
+	{
+		const ULONGLONG deadline = GetTickCount64() + totalTimeoutMs;
+		long ret = ERR_TIMEOUT;
+		do
+		{
+			unsigned long numMsgs = 1;
+			{
+				std::lock_guard<std::recursive_mutex> ioLock(ComPrimitive::IoMutex());
+				ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
+			}
+			if (ret == STATUS_NOERROR)
+			{
+				return ret;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		} while (GetTickCount64() < deadline);
+		return ret;
+	}
+
 	void LogFrame(const char* direction, const std::vector<UNUM8>& frame)
 	{
 		if (frame.empty())
@@ -166,8 +191,7 @@ long ISO15765ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 		// With FLOW_CONTROL_FILTER, J2534 device reassembles multi-frame response
 		// Read the complete reassembled message
 		PASSTHRU_MSG rxMsg = { 0 };
-		numMsgs = 1;
-		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
+		ret = ReadResponse(channelID, rxMsg, TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)
 			{
 				if (m_CopCtrlData.NumReceiveCycles != -1)
@@ -242,8 +266,7 @@ long ISO15765ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pE
 	{
 		// With FLOW_CONTROL_FILTER, J2534 device reassembles multi-frame response
 		PASSTHRU_MSG rxMsg = { 0 };
-		unsigned long numMsgs = 1;
-		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
+		ret = ReadResponse(channelID, rxMsg, TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)
 			{
 				std::vector<UNUM8> response(rxMsg.Data, rxMsg.Data + rxMsg.DataSize);

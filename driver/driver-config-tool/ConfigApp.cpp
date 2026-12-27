@@ -24,6 +24,7 @@
 #define IDC_STATIC_INI_PATH             1009
 #define IDC_STATIC_TRACE_TIMEOUT        1010
 #define IDC_EDIT_TRACE_TIMEOUT          1011
+#define IDC_CHECK_ALLOW_SW_CAN_FALLBACK 1012
 
 static std::string GetSettingsPath()
 {
@@ -40,6 +41,7 @@ struct AppSettings
     bool AutoRestartComm = false;
     bool ShowDebugWindow = true;
     bool DebugTrafficEnabled = false;
+    bool AllowSwCanPinFallback = false;
     int TraceCloseTimeout = 10;
 };
 
@@ -53,6 +55,7 @@ void LoadSettings()
     g_settings.AutoRestartComm = GetPrivateProfileIntA("Settings", "AutoRestartComm", 0, path.c_str());
     g_settings.ShowDebugWindow = GetPrivateProfileIntA("Settings", "ShowDebugWindow", 1, path.c_str());
     g_settings.DebugTrafficEnabled = GetPrivateProfileIntA("Settings", "DebugTrafficEnabled", 0, path.c_str());
+    g_settings.AllowSwCanPinFallback = GetPrivateProfileIntA("Settings", "AllowSwCanPinFallback", 0, path.c_str());
     g_settings.TraceCloseTimeout = GetPrivateProfileIntA("Settings", "TraceCloseTimeout", 10, path.c_str());
     if (g_settings.TraceCloseTimeout < 0 || g_settings.TraceCloseTimeout > 3600)
     {
@@ -71,6 +74,7 @@ void SaveSettings()
     WritePrivateProfileStringA("Settings", "AutoRestartComm", g_settings.AutoRestartComm ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "ShowDebugWindow", g_settings.ShowDebugWindow ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "DebugTrafficEnabled", g_settings.DebugTrafficEnabled ? "1" : "0", path.c_str());
+    WritePrivateProfileStringA("Settings", "AllowSwCanPinFallback", g_settings.AllowSwCanPinFallback ? "1" : "0", path.c_str());
     WritePrivateProfileStringA("Settings", "TraceCloseTimeout", std::to_string(g_settings.TraceCloseTimeout).c_str(), path.c_str());
 }
 
@@ -88,6 +92,7 @@ BOOL CALLBACK ConfigDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         CheckDlgButton(hwnd, IDC_CHECK_AUTO_RESTART, g_settings.AutoRestartComm ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(hwnd, IDC_CHECK_SHOW_DEBUG_WINDOW, g_settings.ShowDebugWindow ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(hwnd, IDC_CHECK_DEBUG_TRAFFIC, g_settings.DebugTrafficEnabled ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(hwnd, IDC_CHECK_ALLOW_SW_CAN_FALLBACK, g_settings.AllowSwCanPinFallback ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemInt(hwnd, IDC_EDIT_TRACE_TIMEOUT, g_settings.TraceCloseTimeout, FALSE);
 
         // Center dialog on screen
@@ -122,6 +127,7 @@ BOOL CALLBACK ConfigDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             g_settings.AutoRestartComm = (IsDlgButtonChecked(hwnd, IDC_CHECK_AUTO_RESTART) == BST_CHECKED);
             g_settings.ShowDebugWindow = (IsDlgButtonChecked(hwnd, IDC_CHECK_SHOW_DEBUG_WINDOW) == BST_CHECKED);
             g_settings.DebugTrafficEnabled = (IsDlgButtonChecked(hwnd, IDC_CHECK_DEBUG_TRAFFIC) == BST_CHECKED);
+            g_settings.AllowSwCanPinFallback = (IsDlgButtonChecked(hwnd, IDC_CHECK_ALLOW_SW_CAN_FALLBACK) == BST_CHECKED);
             {
                 BOOL valid = FALSE;
                 UINT timeout = GetDlgItemInt(hwnd, IDC_EDIT_TRACE_TIMEOUT, &valid, FALSE);

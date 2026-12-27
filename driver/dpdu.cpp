@@ -9,6 +9,7 @@
 #include "version.h"
 
 #include <chrono>
+#include <atomic>
 #include <vector>
 #include <string>
 #include <map>
@@ -1010,7 +1011,23 @@ T_PDU_ERROR __stdcall PDUGetEventItem(UNUM32 hMod, UNUM32 hCLL, PDU_EVENT_ITEM**
 
 	bool cllret = cll->GetEvent(*pEventItem);
 	T_PDU_ERROR ret = cllret ? PDU_STATUS_NOERROR : PDU_ERR_EVENT_QUEUE_EMPTY;
-	LOGGER.logInfo("PDUGetEventItem", "hMod %u, hCLL %u, pEvt %p, ret %u", hMod, hCLL, *pEventItem, ret);
+	if (ret == PDU_ERR_EVENT_QUEUE_EMPTY)
+	{
+		// Hosts poll this in a tight loop; throttle empty-queue logging (5 s)
+		// so DPDUPassthru.log isn't flooded with ret=113 lines.
+		static std::atomic<long long> s_lastEmptyLogMs{ 0 };
+		long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+		long long last = s_lastEmptyLogMs.load();
+		if (now - last >= 5000 && s_lastEmptyLogMs.compare_exchange_strong(last, now))
+		{
+			LOGGER.logInfo("PDUGetEventItem", "hMod %u, hCLL %u, pEvt %p, ret %u (empty, throttled)", hMod, hCLL, *pEventItem, ret);
+		}
+	}
+	else
+	{
+		LOGGER.logInfo("PDUGetEventItem", "hMod %u, hCLL %u, pEvt %p, ret %u", hMod, hCLL, *pEventItem, ret);
+	}
 	return ret;
 }
 

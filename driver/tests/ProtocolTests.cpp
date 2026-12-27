@@ -8,6 +8,7 @@
 #include "J1850ComPrimitive.h"
 #include "ComLogicalLink.h"
 #include "Logger.h"
+#include "Settings.h"
 #include "pdu_api.h"
 #include "dpdu.h"
 
@@ -1092,6 +1093,40 @@ bool TestUniqueRespIdTable()
     return !g_testFailed;
 }
 
+// Test SW-CAN pin-select failure must not silently fall back to hardwired CAN (pins 6/14)
+bool TestSwCanNoFallback()
+{
+    std::cout << "\n=== Test SW-CAN No Fallback ===" << std::endl;
+    g_testFailed = false;
+
+    SetupMockJ2534();
+    unsigned long deviceID = 0;
+    MockPassThruOpen(nullptr, &deviceID);
+
+    // Occupy pin 1 with a manually opened channel so pin selection conflicts.
+    unsigned long occupyCh = 0;
+    TEST_ASSERT_EQ(MockPassThruConnect(deviceID, CAN_PS, 0, 33333, &occupyCh), STATUS_NOERROR, "occupier connects");
+    SCONFIG cfg = { J1962_PINS, 0x0100 };
+    SCONFIG_LIST cfgList = { 1, &cfg };
+    TEST_ASSERT_EQ(MockPassThruIoctl(occupyCh, SET_CONFIG, &cfgList, nullptr), STATUS_NOERROR, "occupier takes pin 1");
+
+    PDU_PIN_DATA swPin[] = { { 1, 0x55 } };
+    ComLogicalLink cll(1, 1, deviceID, CLL_CAN, nullptr, false, swPin, 1);
+    long ret = cll.Connect();
+    TEST_ASSERT(ret != STATUS_NOERROR, "SW-CAN connect fails when pin 1 is in use (no fallback)");
+    TEST_ASSERT_EQ((int)g_mockDevice->channels.size(), 1, "No fallback channel opened on wrong pins");
+
+    // With AllowSwCanPinFallback=1 the same failure falls back to hardwired CAN.
+    Settings::AllowSwCanPinFallback = true;
+    TEST_ASSERT_EQ(cll.Connect(), STATUS_NOERROR, "SW-CAN connect falls back when override enabled");
+    TEST_ASSERT_EQ((int)g_mockDevice->channels.size(), 2, "Fallback channel opened");
+    cll.Disconnect();
+    Settings::AllowSwCanPinFallback = false;
+
+    MockPassThruDisconnect(occupyCh);
+    return !g_testFailed;
+}
+
 // Main test runner
 int main()
 {
@@ -1144,6 +1179,7 @@ int main()
     runTest(TestGmlanBusSwitching, "GMLAN Bus Switching");
     runTest(TestJ1850Vpw, "J1850 VPW");
     runTest(TestUniqueRespIdTable, "UniqueRespIdTable");
+    runTest(TestSwCanNoFallback, "SW-CAN No Fallback");
     runTest(TestApiComLogicalLinkLifecycle, "API ComLogicalLink Lifecycle");
     runTest(TestNullControlData, "Null Control Data");
     runTest(TestControlDataDeepCopy, "Control Data Deep Copy");

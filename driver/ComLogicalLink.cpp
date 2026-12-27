@@ -3,6 +3,7 @@
 #include "j2534/j2534_v0404.h"
 #include "j2534/shim_loader.h"
 #include "Logger.h"
+#include "Settings.h"
 #include "pdu_api.h"
 #include "dpdu.h"
 
@@ -614,7 +615,21 @@ long ComLogicalLink::Connect()
 	if (m_usePinSelect)
 	{
 		ret = connectChannel(true);
-		if (ret != STATUS_NOERROR)
+		if (ret != STATUS_NOERROR && m_isSingleWireCan && !Settings::AllowSwCanPinFallback)
+		{
+			// SW-CAN lives only on pin 1 via pin selection; the hardwired
+			// fallback would silently talk on pins 6/14 instead. Fail loudly
+			// (override with AllowSwCanPinFallback=1 in DPDUPassthru.ini).
+			LOGGER.logError("ComLogicalLink/Connect",
+				"J2534-2 pin selection for SW-CAN (pin 1) failed (%u); not falling back to wrong pins", ret);
+		}
+		else if (ret != STATUS_NOERROR && m_isSingleWireCan)
+		{
+			LOGGER.logWarn("ComLogicalLink/Connect",
+				"J2534-2 pin selection for SW-CAN (pin 1) failed (%u), AllowSwCanPinFallback=1: falling back to default pins", ret);
+			ret = connectChannel(false);
+		}
+		else if (ret != STATUS_NOERROR)
 		{
 			LOGGER.logWarn("ComLogicalLink/Connect", "J2534-2 pin selection failed (%u), falling back to default pins", ret);
 			ret = connectChannel(false);
@@ -1090,6 +1105,9 @@ UNUM32 ComLogicalLink::StartComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNU
 	cop->SetRawMode(m_rawMode);
 	cop->SetJ2534ProtocolId(m_j2534ProtocolID);
 	cop->SetUniqueRespTable(std::move(uniqueSnapshot));
+	cop->SetChannelResolver([this]() -> unsigned long {
+		return EnsureChannelActive() == STATUS_NOERROR ? static_cast<unsigned long>(m_channelID) : 0ul;
+	});
 
 	// ComParam buffer operations are executed when the UPDATEPARAM/RESTORE_PARAM CoP is queued.
 	if (CoPType == PDU_COPT_UPDATEPARAM)
@@ -1131,7 +1149,7 @@ long ComLogicalLink::StartMsgFilters(const PDU_IO_FILTER_LIST* pFilters)
 	}
 
 	// Serialize against CoP execution on other CLLs (bus may switch).
-	std::lock_guard<std::mutex> ioLock(ComPrimitive::IoMutex());
+	std::lock_guard<std::recursive_mutex> ioLock(ComPrimitive::IoMutex());
 
 	if (!m_running.load() || m_channelID == 0)
 	{
@@ -1532,12 +1550,12 @@ void ComLogicalLink::ProcessCop(std::shared_ptr<ComPrimitive> cop)
 	// released before ForceFinish (which joins the periodic-TX thread that
 	// also takes this mutex).
 	{
-		std::unique_lock<std::mutex> ioLock;
+		std::unique_lock<std::recursive_mutex> ioLock;
 		const bool ioCop = cop->getType() == PDU_COPT_STARTCOMM || cop->getType() == PDU_COPT_STOPCOMM ||
 			cop->getType() == PDU_COPT_SENDRECV;
 		if (ioCop)
 		{
-			ioLock = std::unique_lock<std::mutex>(ComPrimitive::IoMutex());
+			ioLock = std::unique_lock<std::recursive_mutex>(ComPrimitive::IoMutex());
 			// If another CLL switched the physical CAN bus away (single-
 			// transceiver adapter), reopen this CLL's bus first.
 			ret = EnsureChannelActive();

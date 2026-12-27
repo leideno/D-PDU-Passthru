@@ -4,7 +4,7 @@ A 32-bit **ISO 22900-2 (D-PDU API)** to **SAE J2534** shim. It lets D-PDU diagno
 
 The primary validated host is **GM Tech2Win**, but the implementation follows ISO 22900-2 and SAE J2534-1/-2 rather than hard-coding Tech2Win behaviour.
 
-**Current version: 1.2.0**
+**Current version: 1.2.1**
 
 ## Status
 
@@ -58,6 +58,7 @@ Settings live in `%USERPROFILE%\.config\DPDUPassthru.ini` and can be edited manu
 | `AutoRestartComm` | `1` | `1` = restart communication automatically when the destination address changes |
 | `ShowDebugWindow` | `1` | Show the trace window |
 | `DebugTrafficEnabled` | `0` | `1` = also log raw RX/TX hex to `DPDUPassthru.log` |
+| `AllowSwCanPinFallback` | `0` | `1` = if J2534-2 pin selection fails for SW-CAN (pin 1), fall back to the hardwired default pins instead of failing the connection (pins 6/14 — only correct with a suitable adapter/cable) |
 | `TraceCloseTimeout` | `10` | Seconds the trace window stays open after the D-PDU session ends; `0` = keep open; click the window or press a key to cancel the countdown |
 
 ### Trace window
