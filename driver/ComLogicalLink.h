@@ -60,7 +60,7 @@ public:
 
 	void RegisterEventCallback(CALLBACKFNC cb);
 	bool GetEvent(PDU_EVENT_ITEM* & pEvt);
-	void SignalEvent(PDU_EVENT_ITEM* pEvt);
+	void SignalEvent(EventItemPtr pEvt);
 
 	// ComParam management (active and working buffers per ISO 22900-2)
 	T_PDU_ERROR GetComParam(UNUM32 paramId, PDU_PARAM_ITEM** pParamItem);
@@ -71,7 +71,7 @@ public:
 	T_PDU_ERROR GetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM** pOut);
 
 private:
-	void QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt);
+	void QueueEvent(EventItemPtr pEvt);
 	void QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT error);
 	void SignalEvents(CALLBACKFNC cb);
 	void NotifyEventAvailable();
@@ -105,7 +105,7 @@ private:
 	std::condition_variable m_runCv;
 
 	std::mutex m_eventLock;
-	std::queue<std::unique_ptr<PDU_EVENT_ITEM>> m_eventQueue;
+	std::queue<EventItemPtr> m_eventQueue;
 	UNUM32 m_eventQueueLimit;
 	UNUM32 m_eventQueueMode;
 

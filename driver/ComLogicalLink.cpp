@@ -24,14 +24,6 @@
 
 namespace
 {
-	void DestroyEventItem(PDU_EVENT_ITEM* pEvt)
-	{
-		if (pEvt != nullptr)
-		{
-			PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
-		}
-	}
-
 	T_PDU_ERR_EVT MapJ2534Error(long ret)
 	{
 		switch (ret)
@@ -425,12 +417,12 @@ long ComLogicalLink::Connect()
 	LogDiscoveryInfo();
 	m_status.store(PDU_CLLST_ONLINE);
 
-	auto* statusEvt = new PDU_EVENT_ITEM;
+	EventItemPtr statusEvt(new PDU_EVENT_ITEM);
 	statusEvt->hCop = PDU_HANDLE_UNDEF;
 	statusEvt->ItemType = PDU_IT_STATUS;
 	statusEvt->pCoPTag = nullptr;
 	statusEvt->pData = new PDU_STATUS_DATA(m_status.load());
-	SignalEvent(statusEvt);
+	QueueEvent(std::move(statusEvt));
 
 	return ret;
 }
@@ -457,9 +449,9 @@ long ComLogicalLink::Disconnect()
 	}
 	for (const auto& cop : cops)
 	{
-		PDU_EVENT_ITEM* evt = nullptr;
+		EventItemPtr evt;
 		cop->Cancel(evt);
-		SignalEvent(evt);
+		SignalEvent(std::move(evt));
 		cop->Destroy();
 	}
 
@@ -474,12 +466,12 @@ long ComLogicalLink::Disconnect()
 	}
 
 	m_status.store(PDU_CLLST_OFFLINE);
-	auto* statusEvt = new PDU_EVENT_ITEM;
+	EventItemPtr statusEvt(new PDU_EVENT_ITEM);
 	statusEvt->hCop = PDU_HANDLE_UNDEF;
 	statusEvt->ItemType = PDU_IT_STATUS;
 	statusEvt->pCoPTag = nullptr;
 	statusEvt->pData = new PDU_STATUS_DATA(m_status.load());
-	SignalEvent(statusEvt);
+	QueueEvent(std::move(statusEvt));
 
 	long ret = STATUS_NOERROR;
 	if (m_channelManaged)
@@ -799,9 +791,9 @@ T_PDU_ERROR ComLogicalLink::Cancel(UNUM32 hCoP)
 		return PDU_ERR_INVALID_HANDLE;
 	}
 
-	PDU_EVENT_ITEM* evt = nullptr;
+	EventItemPtr evt;
 	cop->Cancel(evt);
-	SignalEvent(evt);
+	SignalEvent(std::move(evt));
 	return PDU_STATUS_NOERROR;
 }
 
@@ -1036,16 +1028,12 @@ long ComLogicalLink::ClearRxBuffer()
 
 void ComLogicalLink::ClearEventQueue()
 {
-	std::queue<std::unique_ptr<PDU_EVENT_ITEM>> discarded;
+	std::queue<EventItemPtr> discarded;
 	{
 		std::lock_guard<std::mutex> lock(m_eventLock);
 		discarded.swap(m_eventQueue);
 	}
-	while (!discarded.empty())
-	{
-		DestroyEventItem(discarded.front().release());
-		discarded.pop();
-	}
+	// EventItemPtr deleter deep-frees each discarded event at scope exit.
 }
 
 void ComLogicalLink::ClearCopQueue()
@@ -1057,9 +1045,9 @@ void ComLogicalLink::ClearCopQueue()
 	}
 	for (const auto& cop : cops)
 	{
-		PDU_EVENT_ITEM* evt = nullptr;
+		EventItemPtr evt;
 		cop->Cancel(evt);
-		SignalEvent(evt);
+		SignalEvent(std::move(evt));
 		cop->Destroy();
 	}
 }
@@ -1126,7 +1114,7 @@ void ComLogicalLink::NotifyEventAvailable()
 	SignalEvents(cb);
 }
 
-void ComLogicalLink::QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt)
+void ComLogicalLink::QueueEvent(EventItemPtr pEvt)
 {
 	if (pEvt == nullptr)
 	{
@@ -1136,7 +1124,7 @@ void ComLogicalLink::QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt)
 	auto now = std::chrono::high_resolution_clock::now();
 	pEvt->Timestamp = static_cast<UNUM32>(std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count());
 
-	std::unique_ptr<PDU_EVENT_ITEM> dropped;
+	EventItemPtr dropped;
 	bool wasEmpty = false;
 	bool dataLost = false;
 
@@ -1164,7 +1152,7 @@ void ComLogicalLink::QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt)
 		}
 	}
 
-	DestroyEventItem(dropped.release());
+	// dropped deep-freed by EventItemPtr deleter at scope exit.
 
 	if (dataLost)
 	{
@@ -1188,7 +1176,7 @@ void ComLogicalLink::QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt)
 void ComLogicalLink::QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT error)
 {
 	SetLastError(error);
-	auto evt = std::make_unique<PDU_EVENT_ITEM>();
+	EventItemPtr evt(new PDU_EVENT_ITEM);
 	evt->hCop = hCoP;
 	evt->ItemType = PDU_IT_ERROR;
 	evt->pCoPTag = pCoPTag;
@@ -1199,17 +1187,15 @@ void ComLogicalLink::QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT e
 	QueueEvent(std::move(evt));
 }
 
-// Takes ownership of pEvt (CoP-generated events use the raw
-// PDU_EVENT_ITEM*& out-param API; transferring into the unique_ptr-owned
-// queue here is the single hand-off point).
-void ComLogicalLink::SignalEvent(PDU_EVENT_ITEM* pEvt)
+// Takes ownership of a CoP-generated event and queues it.
+void ComLogicalLink::SignalEvent(EventItemPtr pEvt)
 {
-	QueueEvent(std::unique_ptr<PDU_EVENT_ITEM>(pEvt));
+	QueueEvent(std::move(pEvt));
 }
 
 bool ComLogicalLink::GetEvent(PDU_EVENT_ITEM* & pEvt)
 {
-	std::unique_ptr<PDU_EVENT_ITEM> evt;
+	EventItemPtr evt;
 	{
 		std::lock_guard<std::mutex> lock(m_eventLock);
 		if (m_eventQueue.empty())
@@ -1304,11 +1290,10 @@ void ComLogicalLink::run()
 void ComLogicalLink::ProcessCop(std::shared_ptr<ComPrimitive> cop)
 {
 	long ret = STATUS_NOERROR;
-	PDU_EVENT_ITEM* pEvt = nullptr;
+	EventItemPtr pEvt;
 
 	cop->Execute(pEvt);
-	SignalEvent(pEvt);
-	pEvt = nullptr;
+	SignalEvent(std::move(pEvt));
 
 	// Serialize J2534 IO across all CLLs: EnsureChannelActive may disconnect
 	// and reopen the physical channel (bus switch), which must not race
@@ -1365,7 +1350,7 @@ void ComLogicalLink::ProcessCop(std::shared_ptr<ComPrimitive> cop)
 	}
 
 	cop->ForceFinish(pEvt);
-	SignalEvent(pEvt);
+	SignalEvent(std::move(pEvt));
 }
 
 long ComLogicalLink::StartComm(std::shared_ptr<ComPrimitive> cop)
@@ -1374,38 +1359,34 @@ long ComLogicalLink::StartComm(std::shared_ptr<ComPrimitive> cop)
 	_PassThruIoctl(m_channelID, CLEAR_RX_BUFFER, nullptr, nullptr);
 
 	long ret = STATUS_NOERROR;
-	PDU_EVENT_ITEM* pEvt = nullptr;
-	ret = cop->StartComm(m_channelID, pEvt);
+	EventItemPtr pEvt;
+	ret = cop->StartComm(pEvt);
 	if (ret == STATUS_NOERROR)
 	{
-		QueueEvent(std::unique_ptr<PDU_EVENT_ITEM>(pEvt));
+		QueueEvent(std::move(pEvt));
 
 		m_status.store(PDU_CLLST_COMM_STARTED);
-		auto statusEvt = std::make_unique<PDU_EVENT_ITEM>();
+		EventItemPtr statusEvt(new PDU_EVENT_ITEM);
 		statusEvt->hCop = PDU_HANDLE_UNDEF;
 		statusEvt->ItemType = PDU_IT_STATUS;
 		statusEvt->pCoPTag = nullptr;
 		statusEvt->pData = new PDU_STATUS_DATA(m_status.load());
 		QueueEvent(std::move(statusEvt));
 	}
-	else
-	{
-		DestroyEventItem(pEvt);
-	}
+	// On error pEvt is deep-freed by its deleter at scope exit.
 
 	return ret;
 }
 
 long ComLogicalLink::StopComm(std::shared_ptr<ComPrimitive> cop)
 {
-	PDU_EVENT_ITEM* pEvt = nullptr;
-	long ret = cop->StopComm(m_channelID, pEvt);
-	DestroyEventItem(pEvt);
+	EventItemPtr pEvt; // discarded event deep-freed by deleter
+	long ret = cop->StopComm(pEvt);
 
 	if (ret == STATUS_NOERROR)
 	{
 		m_status.store(PDU_CLLST_ONLINE);
-		auto statusEvt = std::make_unique<PDU_EVENT_ITEM>();
+		EventItemPtr statusEvt(new PDU_EVENT_ITEM);
 		statusEvt->hCop = PDU_HANDLE_UNDEF;
 		statusEvt->ItemType = PDU_IT_STATUS;
 		statusEvt->pCoPTag = nullptr;
@@ -1420,16 +1401,13 @@ long ComLogicalLink::StopComm(std::shared_ptr<ComPrimitive> cop)
 
 long ComLogicalLink::SendRecv(std::shared_ptr<ComPrimitive> cop)
 {
-	PDU_EVENT_ITEM* pEvt = nullptr;
-	long ret = cop->SendRecv(m_channelID, pEvt);
+	EventItemPtr pEvt;
+	long ret = cop->SendRecv(pEvt);
 	if (ret == STATUS_NOERROR)
 	{
-		SignalEvent(pEvt);
+		SignalEvent(std::move(pEvt));
 	}
-	else
-	{
-		DestroyEventItem(pEvt);
-	}
+	// On error pEvt is deep-freed by its deleter at scope exit.
 
 	return ret;
 }

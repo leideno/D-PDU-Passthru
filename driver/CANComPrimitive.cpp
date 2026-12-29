@@ -11,14 +11,15 @@
 constexpr int POLL_TIMEOUT_MS = 10;
 constexpr int TIMEOUT_MS = 1000;
 
-long CANComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long CANComPrimitive::StartComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	// GMLAN SW-CAN high-voltage wakeup is a J2534 TxFlag pulse, not a CAN frame.
 	if (IsGmlanHighVoltageWakeup())
 	{
-		return SendGmlanHighVoltageWakeup(channelID);
+		return SendGmlanHighVoltageWakeup();
 	}
 
 	if (m_CoPData.empty())
@@ -56,7 +57,7 @@ long CANComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 		// Start periodic TX if NumSendCycles == -1 (infinite)
 		if (m_CopCtrlData.NumSendCycles == -1)
 		{
-			StartPeriodicTx(channelID);
+			StartPeriodicTx();
 		}
 	}
 	else
@@ -98,8 +99,9 @@ long CANComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long CANComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long CANComPrimitive::StopComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 	StopPeriodicTx();
 	ret = _PassThruIoctl(channelID, CLEAR_RX_BUFFER, nullptr, nullptr);
@@ -110,15 +112,16 @@ long CANComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long CANComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long CANComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumSendCycles > 0 || m_CopCtrlData.NumSendCycles == -1)
 	{
 		if (IsGmlanHighVoltageWakeup())
 		{
-			return SendGmlanHighVoltageWakeup(channelID);
+			return SendGmlanHighVoltageWakeup();
 		}
 		if (m_CoPData.size() > sizeof(PASSTHRU_MSG::Data))
 		{

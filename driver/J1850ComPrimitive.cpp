@@ -30,8 +30,9 @@ namespace
 	}
 }
 
-long J1850ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long J1850ComPrimitive::StartComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CoPData.empty())
@@ -60,7 +61,7 @@ long J1850ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt
 	}
 	if (m_CopCtrlData.NumSendCycles == -1)
 	{
-		StartPeriodicTx(channelID);
+		StartPeriodicTx();
 	}
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
@@ -87,8 +88,9 @@ long J1850ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt
 	return ret;
 }
 
-long J1850ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long J1850ComPrimitive::StopComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	StopPeriodicTx();
 	long ret = _PassThruIoctl(channelID, CLEAR_RX_BUFFER, nullptr, nullptr);
 	if (ret != STATUS_NOERROR)
@@ -99,8 +101,9 @@ long J1850ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long J1850ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long J1850ComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumSendCycles > 0 || m_CopCtrlData.NumSendCycles == -1)

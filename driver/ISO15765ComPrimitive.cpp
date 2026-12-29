@@ -145,14 +145,15 @@ namespace
 	}
 }
 
-long ISO15765ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long ISO15765ComPrimitive::StartComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	// GMLAN SW-CAN high-voltage wakeup is a J2534 TxFlag pulse, not a CAN frame.
 	if (IsGmlanHighVoltageWakeup())
 	{
-		return SendGmlanHighVoltageWakeup(channelID);
+		return SendGmlanHighVoltageWakeup();
 	}
 
 	const auto firstFrame = BuildFirstFrame(m_CoPData, m_rawMode, ApplyTxFlags());
@@ -184,7 +185,7 @@ long ISO15765ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 	// Start periodic TX if NumSendCycles == -1 (infinite)
 	if (m_CopCtrlData.NumSendCycles == -1)
 	{
-		StartPeriodicTx(channelID);
+		StartPeriodicTx();
 	}
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
@@ -219,8 +220,9 @@ long ISO15765ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 	return ret;
 }
 
-long ISO15765ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long ISO15765ComPrimitive::StopComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 	StopPeriodicTx();
 	ret = _PassThruIoctl(channelID, CLEAR_RX_BUFFER, nullptr, nullptr);
@@ -231,15 +233,16 @@ long ISO15765ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pE
 	return ret;
 }
 
-long ISO15765ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long ISO15765ComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumSendCycles > 0 || m_CopCtrlData.NumSendCycles == -1)
 	{
 		if (IsGmlanHighVoltageWakeup())
 		{
-			return SendGmlanHighVoltageWakeup(channelID);
+			return SendGmlanHighVoltageWakeup();
 		}
 		const auto firstFrame = BuildFirstFrame(m_CoPData, m_rawMode, ApplyTxFlags());
 		if (!firstFrame.empty())

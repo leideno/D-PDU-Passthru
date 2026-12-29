@@ -16,6 +16,14 @@
 
 std::atomic<UNUM32> ComPrimitive::m_hCoPCtr{ 1 };
 
+void PduEventItemDeleter::operator()(PDU_EVENT_ITEM* p) const
+{
+	if (p != nullptr)
+	{
+		PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(p));
+	}
+}
+
 ComPrimitive::ComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNUM8* pCoPData, PDU_COP_CTRL_DATA* pCopCtrlData,
                            void* pCoPTag, unsigned long protocolID) :
 	m_state(PDU_COPST_IDLE), m_CoPType(CoPType), m_pCoPTag(pCoPTag), m_protocolID(protocolID),
@@ -83,7 +91,7 @@ UNUM32 ComPrimitive::getType()
 	return m_CoPType;
 }
 
-void ComPrimitive::Execute(PDU_EVENT_ITEM*& pEvt)
+void ComPrimitive::Execute(EventItemPtr& pEvt)
 {
 	if (m_state.load() != PDU_COPST_EXECUTING)
 	{
@@ -97,7 +105,7 @@ T_PDU_STATUS ComPrimitive::GetStatus()
 	return m_state.load();
 }
 
-void ComPrimitive::Cancel(PDU_EVENT_ITEM*& pEvt)
+void ComPrimitive::Cancel(EventItemPtr& pEvt)
 {
 	StopPeriodicTx();
 	T_PDU_STATUS expected = m_state.load();
@@ -115,7 +123,7 @@ void ComPrimitive::Destroy()
 	m_hCoP = 0;
 }
 
-void ComPrimitive::Finish(PDU_EVENT_ITEM*& pEvt)
+void ComPrimitive::Finish(EventItemPtr& pEvt)
 {
 	if (m_CopCtrlData.NumSendCycles == 0 && m_CopCtrlData.NumReceiveCycles == 0)
 	{
@@ -128,7 +136,7 @@ void ComPrimitive::Finish(PDU_EVENT_ITEM*& pEvt)
 	}
 }
 
-void ComPrimitive::ForceFinish(PDU_EVENT_ITEM*& pEvt)
+void ComPrimitive::ForceFinish(EventItemPtr& pEvt)
 {
 	StopPeriodicTx();
 	m_CopCtrlData.NumSendCycles = 0;
@@ -141,17 +149,17 @@ void ComPrimitive::ForceFinish(PDU_EVENT_ITEM*& pEvt)
 	}
 }
 
-void ComPrimitive::GenerateStatusEvent(PDU_EVENT_ITEM*& pEvt)
+void ComPrimitive::GenerateStatusEvent(EventItemPtr& pEvt)
 {
 	auto evt = std::make_unique<PDU_EVENT_ITEM>();
 	evt->hCop = m_hCoP;
 	evt->ItemType = PDU_IT_STATUS;
 	evt->pCoPTag = m_pCoPTag;
 	evt->pData = new PDU_STATUS_DATA(m_state.load());
-	pEvt = evt.release();
+	pEvt = EventItemPtr(evt.release());
 }
 
-void ComPrimitive::GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData, UNUM32 dataSize)
+void ComPrimitive::GenerateResultEvent(EventItemPtr& pEvt, const UNUM8* pData, UNUM32 dataSize)
 {
 	UNUM32 acceptanceId = 1;
 	if (!MatchExpectedResponse(pData, dataSize, acceptanceId))
@@ -184,7 +192,7 @@ void ComPrimitive::GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData
 		memcpy(pRes->pDataBytes, pData, dataSize);
 	}
 
-	pEvt = evt.release();
+	pEvt = EventItemPtr(evt.release());
 }
 
 bool ComPrimitive::IsGmlanHighVoltageWakeup() const
@@ -197,8 +205,9 @@ bool ComPrimitive::IsGmlanHighVoltageWakeup() const
 		m_CoPData[2] == 0x01 && m_CoPData[3] == 0x00;
 }
 
-long ComPrimitive::SendGmlanHighVoltageWakeup(unsigned long channelID)
+long ComPrimitive::SendGmlanHighVoltageWakeup()
 {
+	const unsigned long channelID = ResolveChannel();
 	PASSTHRU_MSG msg = { m_j2534ProtocolID, 0, SW_CAN_HV_TX, 0, 4, 4, { 0x00, 0x00, 0x01, 0x00 } };
 	unsigned long numMsgs = 1;
 	long ret = _PassThruWriteMsgs(channelID, &msg, &numMsgs, 250);
@@ -342,7 +351,7 @@ bool ComPrimitive::MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UN
 	return false; // No match found
 }
 
-void ComPrimitive::StartPeriodicTx(unsigned long channelID)
+void ComPrimitive::StartPeriodicTx()
 {
 	if (m_CopCtrlData.NumSendCycles != -1 || m_periodicTxRunning.exchange(true))
 	{
@@ -356,7 +365,7 @@ void ComPrimitive::StartPeriodicTx(unsigned long channelID)
 		return;
 	}
 
-	m_periodicTxThread = std::thread(&ComPrimitive::PeriodicTxThread, this, channelID);
+	m_periodicTxThread = std::thread(&ComPrimitive::PeriodicTxThread, this);
 	LOGGER.logInfo("ComPrimitive/StartPeriodicTx", "Started periodic TX for hCoP %u, interval %u ms", m_hCoP, m_CopCtrlData.Time);
 }
 
@@ -380,19 +389,19 @@ void ComPrimitive::StopPeriodicTx()
 	LOGGER.logInfo("ComPrimitive/StopPeriodicTx", "Stopped periodic TX for hCoP %u", m_hCoP);
 }
 
-void ComPrimitive::PeriodicTxThread(unsigned long channelID)
+void ComPrimitive::PeriodicTxThread()
 {
 	while (m_periodicTxRunning.load())
 	{
-		PDU_EVENT_ITEM* pEvt = nullptr;
+		EventItemPtr pEvt;
 		long ret;
 		{
 			std::lock_guard<std::recursive_mutex> ioLock(PassThruChannelManager::Instance().IoMutex());
 			// Re-resolve the channel through the owning CLL so a bus switch
 			// (which may have reused this channel ID for another bus) cannot
 			// silently redirect periodic frames to the wrong bus.
-			unsigned long ch = m_channelResolver ? m_channelResolver() : channelID;
-			ret = (ch != 0) ? SendRecv(ch, pEvt) : ERR_INVALID_CHANNEL_ID;
+			unsigned long ch = ResolveChannel();
+			ret = (ch != 0) ? SendRecv(pEvt) : ERR_INVALID_CHANNEL_ID;
 		}
 
 		if (ret != STATUS_NOERROR)
@@ -400,11 +409,8 @@ void ComPrimitive::PeriodicTxThread(unsigned long channelID)
 			LOGGER.logError("ComPrimitive/PeriodicTxThread", "SendRecv failed with %ld", ret);
 		}
 
-		// Periodic TX does not forward result events through the D-PDU API event queue.
-		if (pEvt != nullptr)
-		{
-			PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
-		}
+		// Periodic TX does not forward result events through the D-PDU API
+		// event queue; pEvt's deleter deep-frees it at the end of the cycle.
 
 		std::unique_lock<std::mutex> lock(m_periodicMutex);
 		m_periodicCv.wait_for(lock, std::chrono::milliseconds(m_CopCtrlData.Time),

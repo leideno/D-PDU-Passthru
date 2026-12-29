@@ -1,12 +1,23 @@
 #pragma once
 
 #include "pdu_api.h"
+#include <memory>
 #include <vector>
 #include <thread>
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <functional>
+
+// Owning handle for internally-generated PDU_EVENT_ITEMs. Destruction
+// deep-frees via PDUDestroyItem (event pData is type-dependent heap data),
+// so discarded events cannot leak their payloads. Hand-off to the host
+// (ComLogicalLink::GetEvent) releases ownership to a raw pointer.
+struct PduEventItemDeleter
+{
+	void operator()(PDU_EVENT_ITEM* p) const;
+};
+using EventItemPtr = std::unique_ptr<PDU_EVENT_ITEM, PduEventItemDeleter>;
 
 class ComPrimitive
 {
@@ -21,26 +32,29 @@ public:
 	UNUM32 getType();
 	void* GetTag() const { return m_pCoPTag; }
 
-	virtual long StartComm(unsigned long channelID, PDU_EVENT_ITEM* & pEvt) = 0;
-	virtual long StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt) = 0;
-	virtual long SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt) = 0;
+	virtual long StartComm(EventItemPtr& pEvt) = 0;
+	virtual long StopComm(EventItemPtr& pEvt) = 0;
+	virtual long SendRecv(EventItemPtr& pEvt) = 0;
 
 	T_PDU_STATUS GetStatus();
 	T_PDU_ERR_EVT GetLastError() const;
 
-	void Execute(PDU_EVENT_ITEM*& pEvt);
-	void Finish(PDU_EVENT_ITEM*& pEvt);
-	void ForceFinish(PDU_EVENT_ITEM*& pEvt);
-	void Cancel(PDU_EVENT_ITEM*& pEvt);
+	void Execute(EventItemPtr& pEvt);
+	void Finish(EventItemPtr& pEvt);
+	void ForceFinish(EventItemPtr& pEvt);
+	void Cancel(EventItemPtr& pEvt);
 	void Destroy();
 
-	// Channel resolver for periodic TX, which must re-resolve its channel
-	// through the owning CLL each cycle so bus switches cannot redirect
-	// frames. (IO serialization lives in PassThruChannelManager::IoMutex.)
+	// Channel resolution (unified Dec 2026): virtuals no longer take a
+	// snapshot channelID. ResolveChannel() prefers the CLL resolver (which
+	// re-ensures the physical bus, so bus switches cannot redirect frames,
+	// periodic TX included); SetChannelId is the direct-use fallback.
 	void SetChannelResolver(std::function<unsigned long()> resolver) { m_channelResolver = std::move(resolver); }
+	void SetChannelId(unsigned long id) { m_channelId = id; }
+	unsigned long ResolveChannel() const { return m_channelResolver ? m_channelResolver() : m_channelId; }
 
 	// Periodic TX support
-	void StartPeriodicTx(unsigned long channelID);
+	void StartPeriodicTx();
 	void StopPeriodicTx();
 	void SetRawMode(bool rawMode) { m_rawMode = rawMode; }
 	void SetJ2534ProtocolId(unsigned long id) { m_j2534ProtocolID = id; }
@@ -57,18 +71,18 @@ public:
 	void SetUniqueRespTable(std::vector<UniqueRespEntry> table) { m_uniqueRespTable = std::move(table); }
 
 protected:
-	void GenerateStatusEvent(PDU_EVENT_ITEM*& pEvt);
-	void GenerateResultEvent(PDU_EVENT_ITEM*& pEvt, const UNUM8* pData, UNUM32 dataSize);
+	void GenerateStatusEvent(EventItemPtr& pEvt);
+	void GenerateResultEvent(EventItemPtr& pEvt, const UNUM8* pData, UNUM32 dataSize);
 	// GMLAN SW-CAN: Tech2Win signals a high-voltage wakeup with payload 00 00 01 00.
 	bool IsGmlanHighVoltageWakeup() const;
-	long SendGmlanHighVoltageWakeup(unsigned long channelID);
+	long SendGmlanHighVoltageWakeup();
 	void SetLastError(T_PDU_ERR_EVT error) { m_lastError.store(error); }
 	unsigned long ApplyTxFlags() const;
 	bool MatchExpectedResponse(const UNUM8* pData, UNUM32 dataSize, UNUM32& acceptanceId) const;
 	UNUM32 MatchUniqueRespId(const UNUM8* pData, UNUM32 dataSize) const;
 
 	// Periodic TX thread function
-	void PeriodicTxThread(unsigned long channelID);
+	void PeriodicTxThread();
 
 	std::atomic<T_PDU_STATUS> m_state;
 
@@ -98,6 +112,7 @@ protected:
 	std::vector<UniqueRespEntry> m_uniqueRespTable;
 
 	std::function<unsigned long()> m_channelResolver;
+	unsigned long m_channelId = 0;
 
 	// Periodic TX
 	std::mutex m_periodicMutex;

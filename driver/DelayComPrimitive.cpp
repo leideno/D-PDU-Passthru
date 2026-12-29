@@ -8,17 +8,17 @@
 #include <chrono>
 #include <thread>
 
-long DelayComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long DelayComPrimitive::StartComm(EventItemPtr& pEvt)
 {
 	return STATUS_NOERROR;
 }
 
-long DelayComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long DelayComPrimitive::StopComm(EventItemPtr& pEvt)
 {
 	return STATUS_NOERROR;
 }
 
-long DelayComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long DelayComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
 	if (m_CopCtrlData.Time > 0)
 	{

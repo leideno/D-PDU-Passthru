@@ -152,8 +152,9 @@ bool TestISO15765_FirstFrame()
         
         std::cout << "  Calling SendRecv..." << std::endl;
         std::cout.flush();
-        PDU_EVENT_ITEM* pEvt = nullptr;
-        long ret = cop.SendRecv(channelID, pEvt);
+        EventItemPtr pEvt;
+        cop.SetChannelId(channelID);
+        long ret = cop.SendRecv(pEvt);
         std::cout << "  SendRecv returned: " << ret << std::endl;
         std::cout.flush();
         
@@ -172,7 +173,7 @@ bool TestISO15765_FirstFrame()
             TEST_ASSERT_EQ(pRes->pDataBytes[2], 0x06, "Response byte 2");
             std::cout << "  Calling TestPDUDestroyItem..." << std::endl;
             std::cout.flush();
-            TestPDUDestroyItem((PDU_ITEM*)pEvt);
+            pEvt.reset();
             std::cout << "  TestPDUDestroyItem returned" << std::endl;
             std::cout.flush();
         }
@@ -249,10 +250,11 @@ bool TestISO15765_MultiFrame()
         std::cout << "  RX message pushed" << std::endl;
         std::cout.flush();
         
-        PDU_EVENT_ITEM* pEvt = nullptr;
+        EventItemPtr pEvt;
         std::cout << "  Calling SendRecv..." << std::endl;
         std::cout.flush();
-        long ret = cop.SendRecv(channelID, pEvt);
+        cop.SetChannelId(channelID);
+        long ret = cop.SendRecv(pEvt);
         std::cout << "  SendRecv returned: " << ret << std::endl;
         std::cout.flush();
         
@@ -267,7 +269,7 @@ bool TestISO15765_MultiFrame()
             TEST_ASSERT_EQ(pRes->NumDataBytes, 15, "Reassembled response has 15 bytes");
             std::cout << "  Calling TestPDUDestroyItem..." << std::endl;
             std::cout.flush();
-            TestPDUDestroyItem((PDU_ITEM*)pEvt);
+            pEvt.reset();
             std::cout << "  TestPDUDestroyItem returned" << std::endl;
             std::cout.flush();
         }
@@ -339,8 +341,9 @@ bool TestISO14230_Checksum()
     
     g_mockDevice->PushRxMessage(channelID, rxMsg);
     
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    long ret = cop.StartComm(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID);
+    long ret = cop.StartComm(pEvt);
     
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "ISO14230 StartComm returns success");
     TEST_ASSERT(pEvt != nullptr, "Event generated");
@@ -349,7 +352,7 @@ bool TestISO14230_Checksum()
     {
         PDU_RESULT_DATA* pRes = (PDU_RESULT_DATA*)pEvt->pData;
         TEST_ASSERT_EQ(pRes->NumDataBytes, 4, "Response has 4 bytes");
-        TestPDUDestroyItem((PDU_ITEM*)pEvt);
+        pEvt.reset();
     }
     
     return !g_testFailed;
@@ -386,8 +389,9 @@ bool TestCAN_ComPrimitive()
     
     g_mockDevice->PushRxMessage(channelID, rxMsg);
     
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    long ret = cop.SendRecv(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID);
+    long ret = cop.SendRecv(pEvt);
     
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "CAN SendRecv returns success");
     TEST_ASSERT(pEvt != nullptr, "Event generated");
@@ -396,7 +400,7 @@ bool TestCAN_ComPrimitive()
     {
         PDU_RESULT_DATA* pRes = (PDU_RESULT_DATA*)pEvt->pData;
         TEST_ASSERT_EQ(pRes->NumDataBytes, 8, "CAN response has 8 bytes");
-        TestPDUDestroyItem((PDU_ITEM*)pEvt);
+        pEvt.reset();
     }
     
     return !g_testFailed;
@@ -444,8 +448,9 @@ bool TestExpectedResponse()
     
     g_mockDevice->PushRxMessage(channelID, rxMsg);
     
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    long ret = cop.SendRecv(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID);
+    long ret = cop.SendRecv(pEvt);
     
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "SendRecv with expected response returns success");
     
@@ -453,7 +458,7 @@ bool TestExpectedResponse()
     {
         PDU_RESULT_DATA* pRes = (PDU_RESULT_DATA*)pEvt->pData;
         TEST_ASSERT_EQ(pRes->AcceptanceId, 42, "AcceptanceId matches expected response");
-        TestPDUDestroyItem((PDU_ITEM*)pEvt);
+        pEvt.reset();
     }
     
     // Test non-matching response
@@ -461,7 +466,8 @@ bool TestExpectedResponse()
     g_mockDevice->PushRxMessage(channelID, rxMsg);
     
     pEvt = nullptr;
-    ret = cop.SendRecv(channelID, pEvt);
+    cop.SetChannelId(channelID);
+    ret = cop.SendRecv(pEvt);
     
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "SendRecv with non-matching response returns success");
     
@@ -469,7 +475,7 @@ bool TestExpectedResponse()
     {
         PDU_RESULT_DATA* pRes = (PDU_RESULT_DATA*)pEvt->pData;
         TEST_ASSERT_EQ(pRes->AcceptanceId, 1, "Default AcceptanceId=1 for non-match");
-        TestPDUDestroyItem((PDU_ITEM*)pEvt);
+        pEvt.reset();
     }
     
     return !g_testFailed;
@@ -506,14 +512,15 @@ bool TestTxFlags()
     
     g_mockDevice->PushRxMessage(channelID, rxMsg);
     
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    long ret = cop.SendRecv(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID);
+    long ret = cop.SendRecv(pEvt);
     
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "SendRecv with TxFlags returns success");
     
     if (pEvt)
     {
-        TestPDUDestroyItem((PDU_ITEM*)pEvt);
+        pEvt.reset();
     }
     
     return !g_testFailed;
@@ -636,10 +643,10 @@ bool TestNullControlData()
     TEST_ASSERT(cop.getHandle() != 0, "CoP created with NULL pCopCtrlData");
     TEST_ASSERT_EQ((int)cop.GetStatus(), (int)PDU_COPST_IDLE, "Initial CoP status is IDLE");
 
-    PDU_EVENT_ITEM* pEvt = nullptr;
+    EventItemPtr pEvt;
     cop.Execute(pEvt);
     TEST_ASSERT(pEvt != nullptr && pEvt->ItemType == PDU_IT_STATUS, "EXECUTING status event generated");
-    TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+    pEvt.reset();
 
     pEvt = nullptr;
     cop.Finish(pEvt);
@@ -647,7 +654,7 @@ bool TestNullControlData()
     if (pEvt)
     {
         TEST_ASSERT_EQ(*(PDU_STATUS_DATA*)pEvt->pData, PDU_COPST_FINISHED, "Final status is FINISHED");
-        TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+        pEvt.reset();
     }
 
     return !g_testFailed;
@@ -696,14 +703,15 @@ bool TestControlDataDeepCopy()
     rxMsg.Data[1] = 0x10;
     g_mockDevice->PushRxMessage(channelID, rxMsg);
 
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    long ret = cop.SendRecv(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID);
+    long ret = cop.SendRecv(pEvt);
     TEST_ASSERT_EQ(ret, STATUS_NOERROR, "SendRecv succeeds after caller buffers are overwritten");
     if (pEvt)
     {
         PDU_RESULT_DATA* pRes = static_cast<PDU_RESULT_DATA*>(pEvt->pData);
         TEST_ASSERT_EQ(pRes->AcceptanceId, 42, "Deep-copied expected response still matches");
-        TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+        pEvt.reset();
     }
 
     cll->Disconnect();
@@ -768,11 +776,11 @@ bool TestJ2534PinSelection()
     ISO15765ComPrimitive cop(PDU_COPT_SENDRECV, (UNUM32)frame.size(), frame.data(), &ctrl, nullptr, ISO15765);
     cop.SetRawMode(true);
     cop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    cop.SendRecv(channelID, pEvt);
+    EventItemPtr pEvt;
+    cop.SetChannelId(channelID); cop.SendRecv(pEvt);
     TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->txHistory.back().msg.ProtocolID,
         (unsigned long)ISO15765_PS, "TX message uses connected _PS ProtocolID");
-    TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+    pEvt.reset();
     cll.Disconnect();
 
     SetupMockJ2534();
@@ -859,8 +867,8 @@ bool TestGmlanSwCan()
     std::vector<UNUM8> hvData = { 0x00, 0x00, 0x01, 0x00 };
     ISO15765ComPrimitive hvCop(PDU_COPT_SENDRECV, (UNUM32)hvData.size(), hvData.data(), &ctrl, nullptr, ISO15765);
     hvCop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    TEST_ASSERT_EQ(hvCop.SendRecv(channelID, pEvt), STATUS_NOERROR, "HV wakeup SendRecv succeeds");
+    EventItemPtr pEvt;
+    TEST_ASSERT_EQ((hvCop.SetChannelId(channelID), hvCop.SendRecv(pEvt)), STATUS_NOERROR, "HV wakeup SendRecv succeeds");
     TEST_ASSERT(!channel->txHistory.empty(), "HV wakeup written to channel");
     if (!channel->txHistory.empty())
     {
@@ -874,7 +882,7 @@ bool TestGmlanSwCan()
     std::vector<UNUM8> extData = { 0xFE, 0x3E, 0x00 };
     ISO15765ComPrimitive extCop(PDU_COPT_SENDRECV, (UNUM32)extData.size(), extData.data(), &ctrl, nullptr, ISO15765);
     extCop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
-    TEST_ASSERT_EQ(extCop.SendRecv(channelID, pEvt), STATUS_NOERROR, "Extended-address SendRecv succeeds");
+    TEST_ASSERT_EQ((extCop.SetChannelId(channelID), extCop.SendRecv(pEvt)), STATUS_NOERROR, "Extended-address SendRecv succeeds");
     TEST_ASSERT(!channel->txHistory.empty(), "Extended-address frame written");
     if (!channel->txHistory.empty())
     {
@@ -977,8 +985,8 @@ bool TestJ1850Vpw()
     rxMsg.Data[0] = 0x4C; rxMsg.Data[1] = 0xF0; rxMsg.Data[2] = 0x01; rxMsg.Data[3] = 0x60;
     g_mockDevice->PushRxMessage(channelID, rxMsg);
 
-    PDU_EVENT_ITEM* pEvt = nullptr;
-    TEST_ASSERT_EQ(cop.SendRecv(channelID, pEvt), STATUS_NOERROR, "J1850 SendRecv succeeds");
+    EventItemPtr pEvt;
+    TEST_ASSERT_EQ((cop.SetChannelId(channelID), cop.SendRecv(pEvt)), STATUS_NOERROR, "J1850 SendRecv succeeds");
     TEST_ASSERT(!channel->txHistory.empty(), "J1850 frame written");
     if (!channel->txHistory.empty())
     {
@@ -993,7 +1001,7 @@ bool TestJ1850Vpw()
         auto* pRes = static_cast<PDU_RESULT_DATA*>(pEvt->pData);
         TEST_ASSERT_EQ(pRes->NumDataBytes, 4, "RX frame is 4 bytes");
         TEST_ASSERT_EQ((int)pRes->pDataBytes[3], 0x60, "RX payload byte preserved");
-        TestPDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
+        pEvt.reset();
     }
 
     cll.Disconnect();

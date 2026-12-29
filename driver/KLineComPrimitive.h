@@ -23,13 +23,13 @@ public:
 	{
 	}
 
-	long StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt) override;
-	long StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt) override;
-	long SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt) override;
+	long StartComm(EventItemPtr& pEvt) override;
+	long StopComm(EventItemPtr& pEvt) override;
+	long SendRecv(EventItemPtr& pEvt) override;
 
 private:
-	bool TesterPresentWorkaround(PDU_EVENT_ITEM*& pEvt);
-	long CheckDestinationAddress(unsigned long channelID);
+	bool TesterPresentWorkaround(EventItemPtr& pEvt);
+	long CheckDestinationAddress();
 
 	InitMode m_initMode;
 	const char* m_protocolName;

@@ -13,8 +13,9 @@
 constexpr int POLL_TIMEOUT_MS = 10;
 constexpr int TIMEOUT_MS = 1000;
 
-long KW82ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KW82ComPrimitive::StartComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumReceiveCycles == 0 || m_CopCtrlData.NumSendCycles == 0)
@@ -58,7 +59,7 @@ long KW82ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 				// Start periodic TX if NumSendCycles == -1 (infinite)
 				if (m_CopCtrlData.NumSendCycles == -1)
 				{
-					StartPeriodicTx(channelID);
+					StartPeriodicTx();
 				}
 
 				LOGGER.logTraffic("RX", rxMsg.Data, rxMsg.DataSize);
@@ -83,8 +84,9 @@ long KW82ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long KW82ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KW82ComPrimitive::StopComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 	StopPeriodicTx();
 
@@ -110,8 +112,9 @@ long KW82ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long KW82ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KW82ComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)

@@ -9,8 +9,8 @@ public:
 	{
 	}
 
-	virtual long StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt);
-	virtual long StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt);
-	virtual long SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt);
+	virtual long StartComm(EventItemPtr& pEvt);
+	virtual long StopComm(EventItemPtr& pEvt);
+	virtual long SendRecv(EventItemPtr& pEvt);
 };
 

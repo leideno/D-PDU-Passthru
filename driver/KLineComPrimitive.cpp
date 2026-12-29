@@ -16,8 +16,9 @@ constexpr int TIMEOUT_MS = 1000;
 
 const std::vector<UNUM8> MSG_TESTER_PRESENT_41 = { 0x80, 0x41, 0xf1, 0x01, 0x3e, 0xf1 };
 
-long KLineComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::StartComm(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumReceiveCycles == 0 || m_CopCtrlData.NumSendCycles == 0)
@@ -58,7 +59,7 @@ long KLineComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt
 		// Start periodic TX if NumSendCycles == -1 (infinite)
 		if (m_CopCtrlData.NumSendCycles == -1)
 		{
-			StartPeriodicTx(channelID);
+			StartPeriodicTx();
 		}
 
 		m_destAddr = m_CoPData[1];
@@ -79,7 +80,7 @@ long KLineComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt
 	return ret;
 }
 
-long KLineComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::StopComm(EventItemPtr& pEvt)
 {
 	long ret = STATUS_NOERROR;
 	StopPeriodicTx();
@@ -102,8 +103,9 @@ static void checksum(std::vector<UNUM8>& data, UNUM32 dataSize)
 	data[dataSize] = csum;
 }
 
-long KLineComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::SendRecv(EventItemPtr& pEvt)
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (m_CopCtrlData.NumSendCycles > 0)
@@ -119,7 +121,7 @@ long KLineComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 			return ret;
 		}
 
-		if (CheckDestinationAddress(channelID) != STATUS_NOERROR)
+		if (CheckDestinationAddress() != STATUS_NOERROR)
 		{
 			return ret;
 		}
@@ -204,8 +206,9 @@ long KLineComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 	return ret;
 }
 
-long KLineComPrimitive::CheckDestinationAddress(unsigned long channelID)
+long KLineComPrimitive::CheckDestinationAddress()
 {
+	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;
 
 	if (Settings::AutoRestartComm && m_CoPData.size() >= 2)
@@ -236,19 +239,16 @@ std::vector<UNUM8> data = { 0x81, 0x00, 0xf1, 0x81, 0x00 };
 		cop->SetRawMode(m_rawMode);
 		cop->SetJ2534ProtocolId(m_j2534ProtocolID);
 
-		PDU_EVENT_ITEM* pEvt = nullptr;
-		ret = cop->StartComm(channelID, pEvt);
-		if (ret == STATUS_NOERROR)
-		{
-			PDUDestroyItem(reinterpret_cast<PDU_ITEM*>(pEvt));
-		}
+		EventItemPtr pEvt; // deleter deep-frees the generated event
+		cop->SetChannelId(channelID);
+		ret = cop->StartComm(pEvt);
 		}
 	}
 
 	return ret;
 }
 
-bool KLineComPrimitive::TesterPresentWorkaround(PDU_EVENT_ITEM*& pEvt)
+bool KLineComPrimitive::TesterPresentWorkaround(EventItemPtr& pEvt)
 {
 	bool ret = false;
 
@@ -277,7 +277,7 @@ bool KLineComPrimitive::TesterPresentWorkaround(PDU_EVENT_ITEM*& pEvt)
 
 			LOGGER.logInfo("ComPrimitive/TesterPresentWorkaround", "Simulating TesterPresent for DPDU host, message not sent to ECU");
 
-			pEvt = evt.release();
+			pEvt = EventItemPtr(evt.release());
 			ret = true;
 		}
 	}
