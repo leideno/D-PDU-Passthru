@@ -13,7 +13,7 @@
 CXX ?= g++
 BUILD_DIR ?= build
 # CI overrides this with `git describe` output, so tag builds carry the exact tag.
-BUILD_VERSION ?= 1.2.2
+BUILD_VERSION ?= 1.2.3
 
 ifeq ($(ARCH),64)
   ARCH_FLAGS :=
