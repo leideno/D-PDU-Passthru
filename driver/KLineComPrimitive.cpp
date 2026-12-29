@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "pdu_api.h"
 #include "dpdu.h"
-#include "ISO14230ComPrimitive.h"
+#include "KLineComPrimitive.h"
 #include "Logger.h"
 #include "Settings.h"
 #include "j2534/j2534_v0404.h"
@@ -16,7 +16,7 @@ constexpr int TIMEOUT_MS = 1000;
 
 const std::vector<UNUM8> MSG_TESTER_PRESENT_41 = { 0x80, 0x41, 0xf1, 0x01, 0x3e, 0xf1 };
 
-long ISO14230ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 {
 	long ret = STATUS_NOERROR;
 
@@ -38,7 +38,7 @@ long ISO14230ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 
 	if (m_CoPData.size() < 2)
 	{
-		LOGGER.logWarn("ComPrimitive/StartComm", "ISO14230 start request is too short (%u bytes)", m_CoPData.size());
+		LOGGER.logWarn("ComPrimitive/StartComm", "%s start request is too short (%u bytes)", m_protocolName, m_CoPData.size());
 		return ERR_INVALID_MSG;
 	}
 
@@ -49,7 +49,7 @@ long ISO14230ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 
 	memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 
-	ret = _PassThruIoctl(channelID, FAST_INIT, &txMsg, &rxMsg);
+	ret = _PassThruIoctl(channelID, m_initMode == InitMode::FastInit ? FAST_INIT : FIVE_BAUD_INIT, &txMsg, &rxMsg);
 	if (ret == STATUS_NOERROR)
 	{
 		--m_CopCtrlData.NumSendCycles;
@@ -73,13 +73,13 @@ long ISO14230ComPrimitive::StartComm(unsigned long channelID, PDU_EVENT_ITEM*& p
 			LOGGER.logInfo("ComPrimitive/StartComm", ss.str().c_str());
 
 			GenerateResultEvent(pEvt, rxMsg.Data, rxMsg.DataSize);
-			LOGGER.logInfo("ComPrimitive/StartComm", "ISO14230 diagnostic session established to 0x%x", m_destAddr);
+			LOGGER.logInfo("ComPrimitive/StartComm", "%s diagnostic session established to 0x%x", m_protocolName, m_destAddr);
 		}
 
 	return ret;
 }
 
-long ISO14230ComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::StopComm(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 {
 	long ret = STATUS_NOERROR;
 	StopPeriodicTx();
@@ -102,7 +102,7 @@ static void checksum(std::vector<UNUM8>& data, UNUM32 dataSize)
 	data[dataSize] = csum;
 }
 
-long ISO14230ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
+long KLineComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pEvt)
 {
 	long ret = STATUS_NOERROR;
 
@@ -137,7 +137,7 @@ long ISO14230ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pE
 
 		if (m_CoPData.empty())
 		{
-			LOGGER.logWarn("ComPrimitive/SendRecv", "ISO14230 request has no payload");
+			LOGGER.logWarn("ComPrimitive/SendRecv", "%s request has no payload", m_protocolName);
 			return ERR_INVALID_MSG;
 		}
 
@@ -204,7 +204,7 @@ long ISO14230ComPrimitive::SendRecv(unsigned long channelID, PDU_EVENT_ITEM*& pE
 	return ret;
 }
 
-long ISO14230ComPrimitive::CheckDestinationAddress(unsigned long channelID)
+long KLineComPrimitive::CheckDestinationAddress(unsigned long channelID)
 {
 	long ret = STATUS_NOERROR;
 
@@ -232,7 +232,7 @@ std::vector<UNUM8> data = { 0x81, 0x00, 0xf1, 0x81, 0x00 };
 		ctrlData.NumReceiveCycles = 1;
 		ctrlData.NumSendCycles = 1;
 
-		auto cop = std::make_shared<ISO14230ComPrimitive>(PDU_COPT_STARTCOMM, static_cast<UNUM32>(data.size()), data.data(), &ctrlData, nullptr, m_protocolID);
+		auto cop = std::make_shared<KLineComPrimitive>(PDU_COPT_STARTCOMM, static_cast<UNUM32>(data.size()), data.data(), &ctrlData, nullptr, m_protocolID, m_initMode, m_protocolName);
 		cop->SetRawMode(m_rawMode);
 		cop->SetJ2534ProtocolId(m_j2534ProtocolID);
 
@@ -248,7 +248,7 @@ std::vector<UNUM8> data = { 0x81, 0x00, 0xf1, 0x81, 0x00 };
 	return ret;
 }
 
-bool ISO14230ComPrimitive::TesterPresentWorkaround(PDU_EVENT_ITEM*& pEvt)
+bool KLineComPrimitive::TesterPresentWorkaround(PDU_EVENT_ITEM*& pEvt)
 {
 	bool ret = false;
 

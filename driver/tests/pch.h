@@ -23,7 +23,7 @@
 #include "pdu_api.h"
 #include "ComPrimitive.h"
 #include "ISO15765ComPrimitive.h"
-#include "ISO14230ComPrimitive.h"
+#include "KLineComPrimitive.h"
 #include "CANComPrimitive.h"
 #include "KW82ComPrimitive.h"
 #include "ComLogicalLink.h"

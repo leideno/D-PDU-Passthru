@@ -2,6 +2,7 @@
 
 #include "pdu_api.h"
 #include "ComPrimitive.h"
+#include "ComParamStore.h"
 #include "PassThruChannelManager.h"
 
 #include <thread>
@@ -90,25 +91,10 @@ private:
 	void InitDefaultComParams();
 	void CopyWorkingToActive();
 	void CopyActiveToWorking();
-	static std::string ComParamKey(UNUM32 id);
-	static UNUM32 GetParam(const std::map<std::string, UNUM32>& buffer, const std::string& name, UNUM32 def);
-
-	mutable std::mutex m_paramLock;
-	// ComParams are keyed by their MDF shortname when known, or "#<id>" for raw numeric IDs.
-	std::map<std::string, UNUM32> m_activeComParams;
-	std::map<std::string, UNUM32> m_workingComParams;
-
-	// Unique Response ID Table entries (guarded by m_paramLock).
-	struct UniqueRespParam { UNUM32 id; UNUM32 value; };
-	struct UniqueRespEntry
-	{
-		UNUM32 id = PDU_ID_UNDEF;
-		std::vector<UniqueRespParam> params;              // as installed (for Get)
-		std::map<std::string, UNUM32> paramsByName;     // shortname -> value (for matching)
-	};
-	std::vector<UniqueRespEntry> m_activeUniqueResp;
-	std::vector<UniqueRespEntry> m_workingUniqueResp;
 	std::vector<ComPrimitive::UniqueRespEntry> UniqueRespSnapshot(bool working) const;
+
+	// Active/working ComParams + UniqueResp tables (see ComParamStore).
+	ComParamStore m_params;
 
 	std::mutex m_callbackLock;
 	CALLBACKFNC m_eventCallbackFnc;

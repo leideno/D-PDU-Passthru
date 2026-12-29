@@ -65,6 +65,13 @@ public:
 	long Release(const ChannelKey& key);
 	void Reset();
 
+	// Serializes all J2534 IO across CLLs (single physical device; bus
+	// switching must not race another CLL's in-flight read/write). Recursive
+	// so primitives can yield between read slices while the owning
+	// ProcessCop holds its level. Device-level, hence owned here rather
+	// than by ComPrimitive.
+	std::recursive_mutex& IoMutex() { return m_ioMutex; }
+
 	PassThruChannelManager(const PassThruChannelManager&) = delete;
 	PassThruChannelManager& operator=(const PassThruChannelManager&) = delete;
 
@@ -85,5 +92,6 @@ private:
 	void ClosePhysicalLocked(Entry& entry);
 
 	std::mutex m_mutex;
+	std::recursive_mutex m_ioMutex;
 	std::map<ChannelKey, Entry> m_entries;
 };

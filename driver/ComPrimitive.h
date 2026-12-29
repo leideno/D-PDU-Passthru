@@ -34,11 +34,9 @@ public:
 	void Cancel(PDU_EVENT_ITEM*& pEvt);
 	void Destroy();
 
-	// Serializes all J2534 IO across CLLs (single physical device; bus
-	// switching must not race another CLL's in-flight read/write).
-	// Recursive so primitives can yield between read slices while the
-	// owning ProcessCop holds its level.
-	static std::recursive_mutex& IoMutex();
+	// Channel resolver for periodic TX, which must re-resolve its channel
+	// through the owning CLL each cycle so bus switches cannot redirect
+	// frames. (IO serialization lives in PassThruChannelManager::IoMutex.)
 	void SetChannelResolver(std::function<unsigned long()> resolver) { m_channelResolver = std::move(resolver); }
 
 	// Periodic TX support

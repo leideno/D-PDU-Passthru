@@ -2,7 +2,7 @@
 #include "MockJ2534.h"
 #include "ComPrimitive.h"
 #include "ISO15765ComPrimitive.h"
-#include "ISO14230ComPrimitive.h"
+#include "KLineComPrimitive.h"
 #include "CANComPrimitive.h"
 #include "KW82ComPrimitive.h"
 #include "J1850ComPrimitive.h"
@@ -325,7 +325,8 @@ bool TestISO14230_Checksum()
     ctrlData.NumReceiveCycles = 1;
     
     std::vector<UNUM8> initData = {0x81, 0x10, 0xF1, 0x81, 0x00}; 
-    ISO14230ComPrimitive cop(PDU_COPT_STARTCOMM, 5, initData.data(), &ctrlData, nullptr, ISO14230);
+    KLineComPrimitive cop(PDU_COPT_STARTCOMM, 5, initData.data(), &ctrlData, nullptr, ISO14230,
+        KLineComPrimitive::InitMode::FastInit, "ISO14230");
     
     // Mock Fast Init response
     PASSTHRU_MSG rxMsg = {0};

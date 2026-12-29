@@ -10,8 +10,7 @@
 #include "ComPrimitive.h"
 #include "PassThruChannelManager.h"
 #include "CANComPrimitive.h"
-#include "ISO14230ComPrimitive.h"
-#include "ISO9141ComPrimitive.h"
+#include "KLineComPrimitive.h"
 #include "ISO15765ComPrimitive.h"
 #include "KW82ComPrimitive.h"
 #include "J1850ComPrimitive.h"
@@ -187,22 +186,6 @@ ComLogicalLink::~ComLogicalLink()
 	Disconnect();
 }
 
-std::string ComLogicalLink::ComParamKey(UNUM32 id)
-{
-	std::string name;
-	if (GetPduObjectShortname(id, name))
-	{
-		return name;
-	}
-	return "#" + std::to_string(id);
-}
-
-UNUM32 ComLogicalLink::GetParam(const std::map<std::string, UNUM32>& buffer, const std::string& name, UNUM32 def)
-{
-	auto it = buffer.find(name);
-	return (it != buffer.end()) ? it->second : def;
-}
-
 UNUM32 ComLogicalLink::DefaultBaudrate() const
 {
 	if (m_protocol == CLL_KW82)
@@ -237,134 +220,27 @@ UNUM32 ComLogicalLink::DefaultBaudrate() const
 
 void ComLogicalLink::InitDefaultComParams()
 {
-	const UNUM32 defaultBaud = DefaultBaudrate();
-
-	// ISO 22900-2 ComParam defaults keyed by ODX/MDF shortname.
-	m_activeComParams["CP_P1Max"] = 50;
-	m_activeComParams["CP_P2Min"] = 25;
-	m_activeComParams["CP_P2Max"] = 5000;
-	m_activeComParams["CP_P3Min"] = 50;
-	m_activeComParams["CP_P3Max"] = 5000;
-	m_activeComParams["CP_P4Min"] = 5;
-	m_activeComParams["CP_P4Max"] = 20;
-
-	m_activeComParams["CP_Baudrate"] = defaultBaud;
-	m_activeComParams["CP_ISO15765_BS"] = 0;
-	m_activeComParams["CP_ISO15765_STmin"] = 0;
-	m_activeComParams["CP_ISO15765_BS_TX"] = 0;
-	m_activeComParams["CP_ISO15765_STMIN_TX"] = 0;
-
-	// W0..W4 J2534 timing config defaults (milliseconds).
-	m_activeComParams[ComParamKey(0x30)] = 300;
-	m_activeComParams[ComParamKey(0x31)] = 300;
-	m_activeComParams[ComParamKey(0x32)] = 300;
-	m_activeComParams[ComParamKey(0x33)] = 300;
-	m_activeComParams[ComParamKey(0x34)] = 300;
-
-	// Legacy numeric ComParam IDs used by the unit tests (when no object name is registered).
-	m_activeComParams[ComParamKey(0x10)] = 0;
-	m_activeComParams[ComParamKey(0x11)] = 0;
-	m_activeComParams[ComParamKey(0x12)] = 100;
-	m_activeComParams[ComParamKey(0x13)] = 0;
-	m_activeComParams[ComParamKey(0x20)] = 500000;
-
-	m_workingComParams = m_activeComParams;
+	m_params.InitDefaults(DefaultBaudrate());
 }
 
 void ComLogicalLink::CopyWorkingToActive()
 {
-	std::lock_guard<std::mutex> lock(m_paramLock);
-	m_activeComParams = m_workingComParams;
-	m_activeUniqueResp = m_workingUniqueResp;
+	m_params.CopyWorkingToActive();
 }
 
 void ComLogicalLink::CopyActiveToWorking()
 {
-	std::lock_guard<std::mutex> lock(m_paramLock);
-	m_workingComParams = m_activeComParams;
-	m_workingUniqueResp = m_activeUniqueResp;
+	m_params.CopyActiveToWorking();
 }
 
 T_PDU_ERROR ComLogicalLink::GetComParam(UNUM32 paramId, PDU_PARAM_ITEM** pParamItem)
 {
-	if (pParamItem == nullptr)
-	{
-		return PDU_ERR_INVALID_PARAMETERS;
-	}
-	*pParamItem = nullptr;
-
-	std::string key = ComParamKey(paramId);
-	UNUM32 value = 0;
-	{
-		std::lock_guard<std::mutex> lock(m_paramLock);
-		auto it = m_workingComParams.find(key);
-		if (it == m_workingComParams.end())
-		{
-			return PDU_ERR_COMPARAM_NOT_SUPPORTED;
-		}
-		value = it->second;
-	}
-
-	// PDU_PARAM_ITEM is freed by PDUDestroyItem (PDU_IT_PARAM), which deletes[] pComParamData.
-	auto* data = new UNUM8[sizeof(UNUM32)];
-	memcpy(data, &value, sizeof(value));
-
-	auto* item = new PDU_PARAM_ITEM;
-	item->ItemType = PDU_IT_PARAM;
-	item->ComParamId = paramId;
-	item->ComParamClass = PDU_PC_COM;
-	item->ComParamDataType = PDU_PT_UNUM32;
-	item->pComParamData = data;
-
-	LOGGER.logInfo("ComLogicalLink/GetComParam", "ParamId 0x%x (%s) = %u", paramId, key.c_str(), value);
-	*pParamItem = item;
-	return PDU_STATUS_NOERROR;
+	return m_params.GetComParam(paramId, pParamItem);
 }
 
 T_PDU_ERROR ComLogicalLink::SetComParam(PDU_PARAM_ITEM* pParamItem)
 {
-	if (pParamItem == nullptr || pParamItem->pComParamData == nullptr)
-	{
-		return PDU_ERR_INVALID_PARAMETERS;
-	}
-
-	// ISO 22900-2: PDU_PC_UNIQUE_ID ComParams may only be used with the
-	// Unique Response ID Table functions, never PDUSetComParam.
-	if (pParamItem->ComParamClass == PDU_PC_UNIQUE_ID)
-	{
-		return PDU_ERR_INVALID_PARAMETERS;
-	}
-
-	UNUM32 value = 0;
-	if (pParamItem->ComParamDataType == PDU_PT_UNUM32)
-	{
-		value = *static_cast<UNUM32*>(pParamItem->pComParamData);
-	}
-	else if (pParamItem->ComParamDataType == PDU_PT_UNUM16)
-	{
-		value = *static_cast<UNUM16*>(pParamItem->pComParamData);
-	}
-	else if (pParamItem->ComParamDataType == PDU_PT_UNUM8)
-	{
-		value = *static_cast<UNUM8*>(pParamItem->pComParamData);
-	}
-	else
-	{
-		return PDU_ERR_COMPARAM_NOT_SUPPORTED;
-	}
-
-	std::string key = ComParamKey(pParamItem->ComParamId);
-	{
-		std::lock_guard<std::mutex> lock(m_paramLock);
-		m_workingComParams[key] = value;
-	}
-
-	LOGGER.logInfo("ComLogicalLink/SetComParam", "ParamId 0x%x (%s) = %u (working buffer)",
-		pParamItem->ComParamId, key.c_str(), value);
-
-	// Physical ComParams take effect on PDUConnect / PDU_COPT_UPDATEPARAM; do not push them to
-	// the J2534 channel on every SetComParam while communication is running.
-	return PDU_STATUS_NOERROR;
+	return m_params.SetComParam(pParamItem);
 }
 
 T_PDU_ERROR ComLogicalLink::SetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM* pTable)
@@ -373,59 +249,7 @@ T_PDU_ERROR ComLogicalLink::SetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM* 
 	{
 		return PDU_ERR_ID_NOT_SUPPORTED;
 	}
-	if (pTable == nullptr || pTable->ItemType != PDU_IT_UNIQUE_RESP_ID_TABLE ||
-		(pTable->NumEntries > 0 && pTable->pUniqueData == nullptr))
-	{
-		return PDU_ERR_INVALID_PARAMETERS;
-	}
-
-	std::vector<UniqueRespEntry> working;
-	working.reserve(pTable->NumEntries);
-	for (UNUM32 i = 0; i < pTable->NumEntries; ++i)
-	{
-		const PDU_ECU_UNIQUE_RESP_DATA& src = pTable->pUniqueData[i];
-		if (src.NumParamItems > 0 && src.pParams == nullptr)
-		{
-			return PDU_ERR_INVALID_PARAMETERS;
-		}
-		UniqueRespEntry entry;
-		entry.id = src.UniqueRespIdentifier;
-		for (UNUM32 j = 0; j < src.NumParamItems; ++j)
-		{
-			const PDU_PARAM_ITEM& param = src.pParams[j];
-			if (param.ComParamClass != PDU_PC_UNIQUE_ID || param.pComParamData == nullptr)
-			{
-				return PDU_ERR_INVALID_PARAMETERS;
-			}
-			UNUM32 value = 0;
-			if (param.ComParamDataType == PDU_PT_UNUM32)
-			{
-				value = *static_cast<const UNUM32*>(param.pComParamData);
-			}
-			else if (param.ComParamDataType == PDU_PT_UNUM16)
-			{
-				value = *static_cast<const UNUM16*>(param.pComParamData);
-			}
-			else if (param.ComParamDataType == PDU_PT_UNUM8)
-			{
-				value = *static_cast<const UNUM8*>(param.pComParamData);
-			}
-			else
-			{
-				return PDU_ERR_INVALID_PARAMETERS;
-			}
-			entry.params.push_back({ param.ComParamId, value });
-			entry.paramsByName[ComParamKey(param.ComParamId)] = value;
-		}
-		working.push_back(std::move(entry));
-	}
-
-	{
-		std::lock_guard<std::mutex> lock(m_paramLock);
-		m_workingUniqueResp = std::move(working);
-	}
-	LOGGER.logInfo("ComLogicalLink/SetUniqueRespIdTable", "stored %u entries (working buffer)", pTable->NumEntries);
-	return PDU_STATUS_NOERROR;
+	return m_params.SetUniqueRespIdTable(pTable);
 }
 
 T_PDU_ERROR ComLogicalLink::GetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM** pOut)
@@ -434,71 +258,16 @@ T_PDU_ERROR ComLogicalLink::GetUniqueRespIdTable(PDU_UNIQUE_RESP_ID_TABLE_ITEM**
 	{
 		return PDU_ERR_INVALID_PARAMETERS;
 	}
-	*pOut = nullptr;
 	if (m_protocol != CLL_CAN && m_protocol != CLL_ISO15765)
 	{
 		return PDU_ERR_ID_NOT_SUPPORTED;
 	}
-
-	// Deep copy of the working table, freed by PDUDestroyItem
-	// (PDU_IT_UNIQUE_RESP_ID_TABLE). Before any Set call, spec requires a
-	// single entry with UniqueRespIdentifier = PDU_ID_UNDEF.
-	auto* item = new PDU_UNIQUE_RESP_ID_TABLE_ITEM;
-	item->ItemType = PDU_IT_UNIQUE_RESP_ID_TABLE;
-
-	std::lock_guard<std::mutex> lock(m_paramLock);
-	if (m_workingUniqueResp.empty())
-	{
-		item->NumEntries = 1;
-		item->pUniqueData = new PDU_ECU_UNIQUE_RESP_DATA[1];
-		item->pUniqueData[0] = { PDU_ID_UNDEF, 0, nullptr };
-	}
-	else
-	{
-		item->NumEntries = static_cast<UNUM32>(m_workingUniqueResp.size());
-		item->pUniqueData = new PDU_ECU_UNIQUE_RESP_DATA[item->NumEntries];
-		for (UNUM32 i = 0; i < item->NumEntries; ++i)
-		{
-			const UniqueRespEntry& src = m_workingUniqueResp[i];
-			item->pUniqueData[i].UniqueRespIdentifier = src.id;
-			item->pUniqueData[i].NumParamItems = static_cast<UNUM32>(src.params.size());
-			item->pUniqueData[i].pParams = item->pUniqueData[i].NumParamItems
-				? new PDU_PARAM_ITEM[item->pUniqueData[i].NumParamItems] : nullptr;
-			for (UNUM32 j = 0; j < item->pUniqueData[i].NumParamItems; ++j)
-			{
-				PDU_PARAM_ITEM& dst = item->pUniqueData[i].pParams[j];
-				auto* data = new UNUM8[sizeof(UNUM32)];
-				memcpy(data, &src.params[j].value, sizeof(UNUM32));
-				dst.ItemType = PDU_IT_PARAM;
-				dst.ComParamId = src.params[j].id;
-				dst.ComParamDataType = PDU_PT_UNUM32;
-				dst.ComParamClass = PDU_PC_UNIQUE_ID;
-				dst.pComParamData = data;
-			}
-		}
-	}
-
-	*pOut = item;
-	return PDU_STATUS_NOERROR;
+	return m_params.GetUniqueRespIdTable(pOut);
 }
 
 std::vector<ComPrimitive::UniqueRespEntry> ComLogicalLink::UniqueRespSnapshot(bool working) const
 {
-	std::vector<ComPrimitive::UniqueRespEntry> out;
-	std::lock_guard<std::mutex> lock(m_paramLock);
-	const auto& srcTable = working ? m_workingUniqueResp : m_activeUniqueResp;
-	out.reserve(srcTable.size());
-	for (const auto& e : srcTable)
-	{
-		ComPrimitive::UniqueRespEntry dst;
-		dst.Id = e.id;
-		auto usdt = e.paramsByName.find("CP_CanRespUSDTId");
-		if (usdt != e.paramsByName.end()) { dst.HasUsdtId = true; dst.UsdtId = usdt->second; }
-		auto uudt = e.paramsByName.find("CP_CanRespUUDTId");
-		if (uudt != e.paramsByName.end()) { dst.HasUudtId = true; dst.UudtId = uudt->second; }
-		out.push_back(dst);
-	}
-	return out;
+	return m_params.UniqueRespSnapshot(working);
 }
 
 long ComLogicalLink::Connect()
@@ -514,11 +283,7 @@ long ComLogicalLink::Connect()
 	// ISO 22900-2 Table 24: PDUConnect copies working ComParams into the active buffer.
 	CopyWorkingToActive();
 
-	UNUM32 baud = 0;
-	{
-		std::lock_guard<std::mutex> lock(m_paramLock);
-		baud = GetParam(m_activeComParams, "CP_Baudrate", DefaultBaudrate());
-	}
+	const UNUM32 baud = m_params.GetActiveParam("CP_Baudrate", DefaultBaudrate());
 
 	auto connectChannel = [&](bool usePinSelect) -> long
 	{
@@ -911,11 +676,7 @@ long ComLogicalLink::ApplyJ2534Config()
 		return ERR_INVALID_CHANNEL_ID;
 	}
 
-	std::map<std::string, UNUM32> params;
-	{
-		std::lock_guard<std::mutex> lock(m_paramLock);
-		params = m_activeComParams;
-	}
+	const std::map<std::string, UNUM32> params = m_params.ActiveSnapshot();
 
 	const UNUM32 defaultBaud = DefaultBaudrate();
 
@@ -923,22 +684,22 @@ long ComLogicalLink::ApplyJ2534Config()
 	int configCount = 0;
 
 	config[configCount].Parameter = DATA_RATE;
-	config[configCount].Value = GetParam(params, "CP_Baudrate", defaultBaud);
+	config[configCount].Value = ComParamStore::GetParam(params, "CP_Baudrate", defaultBaud);
 	++configCount;
 
 	if (m_protocol == CLL_ISO15765)
 	{
 		config[configCount].Parameter = ISO15765_BS;
-		config[configCount].Value = GetParam(params, "CP_ISO15765_BS", GetParam(params, ComParamKey(0x10), 0));
+		config[configCount].Value = ComParamStore::GetParam(params, "CP_ISO15765_BS", ComParamStore::GetParam(params, ComParamStore::KeyForId(0x10), 0));
 		++configCount;
 		config[configCount].Parameter = ISO15765_STMIN;
-		config[configCount].Value = GetParam(params, "CP_ISO15765_STmin", GetParam(params, ComParamKey(0x11), 0));
+		config[configCount].Value = ComParamStore::GetParam(params, "CP_ISO15765_STmin", ComParamStore::GetParam(params, ComParamStore::KeyForId(0x11), 0));
 		++configCount;
 		config[configCount].Parameter = BS_TX;
-		config[configCount].Value = GetParam(params, "CP_ISO15765_BS_TX", GetParam(params, ComParamKey(0x12), 0));
+		config[configCount].Value = ComParamStore::GetParam(params, "CP_ISO15765_BS_TX", ComParamStore::GetParam(params, ComParamStore::KeyForId(0x12), 0));
 		++configCount;
 		config[configCount].Parameter = STMIN_TX;
-		config[configCount].Value = GetParam(params, "CP_ISO15765_STMIN_TX", GetParam(params, ComParamKey(0x13), 0));
+		config[configCount].Value = ComParamStore::GetParam(params, "CP_ISO15765_STMIN_TX", ComParamStore::GetParam(params, ComParamStore::KeyForId(0x13), 0));
 		++configCount;
 	}
 
@@ -946,12 +707,12 @@ long ComLogicalLink::ApplyJ2534Config()
 	{
 		// W0..W4 timing config (kept on legacy keys for proven hardware compatibility).
 		const unsigned long wParams[] = { W0, W1, W2, W3, W4 };
-		const std::string wKeys[] = { ComParamKey(0x30), ComParamKey(0x31),
-			ComParamKey(0x32), ComParamKey(0x33), ComParamKey(0x34) };
+		const std::string wKeys[] = { ComParamStore::KeyForId(0x30), ComParamStore::KeyForId(0x31),
+			ComParamStore::KeyForId(0x32), ComParamStore::KeyForId(0x33), ComParamStore::KeyForId(0x34) };
 		for (int i = 0; i < 5 && configCount < 8; ++i)
 		{
 			config[configCount].Parameter = wParams[i];
-			config[configCount].Value = GetParam(params, wKeys[i].c_str(), 300);
+			config[configCount].Value = ComParamStore::GetParam(params, wKeys[i].c_str(), 300);
 			++configCount;
 		}
 		if (configCount < 8)
@@ -1077,10 +838,12 @@ UNUM32 ComLogicalLink::StartComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNU
 		switch (m_protocol)
 		{
 		case CLL_ISO14230:
-			cop = std::make_shared<ISO14230ComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID);
+			cop = std::make_shared<KLineComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID,
+				KLineComPrimitive::InitMode::FastInit, "ISO14230");
 			break;
 		case CLL_ISO9141:
-			cop = std::make_shared<ISO9141ComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID);
+			cop = std::make_shared<KLineComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID,
+				KLineComPrimitive::InitMode::FiveBaudInit, "ISO9141");
 			break;
 		case CLL_KW82:
 			cop = std::make_shared<KW82ComPrimitive>(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, m_protocolID);
@@ -1149,7 +912,7 @@ long ComLogicalLink::StartMsgFilters(const PDU_IO_FILTER_LIST* pFilters)
 	}
 
 	// Serialize against CoP execution on other CLLs (bus may switch).
-	std::lock_guard<std::recursive_mutex> ioLock(ComPrimitive::IoMutex());
+	std::lock_guard<std::recursive_mutex> ioLock(PassThruChannelManager::Instance().IoMutex());
 
 	if (!m_running.load() || m_channelID == 0)
 	{
@@ -1425,7 +1188,7 @@ void ComLogicalLink::QueueEvent(std::unique_ptr<PDU_EVENT_ITEM> pEvt)
 void ComLogicalLink::QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT error)
 {
 	SetLastError(error);
-	auto* evt = new PDU_EVENT_ITEM;
+	auto evt = std::make_unique<PDU_EVENT_ITEM>();
 	evt->hCop = hCoP;
 	evt->ItemType = PDU_IT_ERROR;
 	evt->pCoPTag = pCoPTag;
@@ -1433,9 +1196,12 @@ void ComLogicalLink::QueueErrorEvent(UNUM32 hCoP, void* pCoPTag, T_PDU_ERR_EVT e
 	data->ErrorCodeId = error;
 	data->ExtraErrorInfoId = 0;
 	evt->pData = data;
-	SignalEvent(evt);
+	QueueEvent(std::move(evt));
 }
 
+// Takes ownership of pEvt (CoP-generated events use the raw
+// PDU_EVENT_ITEM*& out-param API; transferring into the unique_ptr-owned
+// queue here is the single hand-off point).
 void ComLogicalLink::SignalEvent(PDU_EVENT_ITEM* pEvt)
 {
 	QueueEvent(std::unique_ptr<PDU_EVENT_ITEM>(pEvt));
@@ -1555,7 +1321,7 @@ void ComLogicalLink::ProcessCop(std::shared_ptr<ComPrimitive> cop)
 			cop->getType() == PDU_COPT_SENDRECV;
 		if (ioCop)
 		{
-			ioLock = std::unique_lock<std::recursive_mutex>(ComPrimitive::IoMutex());
+			ioLock = std::unique_lock<std::recursive_mutex>(PassThruChannelManager::Instance().IoMutex());
 			// If another CLL switched the physical CAN bus away (single-
 			// transceiver adapter), reopen this CLL's bus first.
 			ret = EnsureChannelActive();
@@ -1615,12 +1381,12 @@ long ComLogicalLink::StartComm(std::shared_ptr<ComPrimitive> cop)
 		QueueEvent(std::unique_ptr<PDU_EVENT_ITEM>(pEvt));
 
 		m_status.store(PDU_CLLST_COMM_STARTED);
-		auto* statusEvt = new PDU_EVENT_ITEM;
+		auto statusEvt = std::make_unique<PDU_EVENT_ITEM>();
 		statusEvt->hCop = PDU_HANDLE_UNDEF;
 		statusEvt->ItemType = PDU_IT_STATUS;
 		statusEvt->pCoPTag = nullptr;
 		statusEvt->pData = new PDU_STATUS_DATA(m_status.load());
-		SignalEvent(statusEvt);
+		QueueEvent(std::move(statusEvt));
 	}
 	else
 	{
@@ -1639,12 +1405,12 @@ long ComLogicalLink::StopComm(std::shared_ptr<ComPrimitive> cop)
 	if (ret == STATUS_NOERROR)
 	{
 		m_status.store(PDU_CLLST_ONLINE);
-		auto* statusEvt = new PDU_EVENT_ITEM;
+		auto statusEvt = std::make_unique<PDU_EVENT_ITEM>();
 		statusEvt->hCop = PDU_HANDLE_UNDEF;
 		statusEvt->ItemType = PDU_IT_STATUS;
 		statusEvt->pCoPTag = nullptr;
 		statusEvt->pData = new PDU_STATUS_DATA(m_status.load());
-		SignalEvent(statusEvt);
+		QueueEvent(std::move(statusEvt));
 
 		ret = _PassThruIoctl(m_channelID, CLEAR_RX_BUFFER, nullptr, nullptr);
 	}

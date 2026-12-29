@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "pdu_api.h"
 #include "ISO15765ComPrimitive.h"
+#include "PassThruChannelManager.h"
 #include "Logger.h"
 #include "j2534/j2534_v0404.h"
 #include "j2534/shim_loader.h"
@@ -114,7 +115,7 @@ namespace
 		{
 			unsigned long numMsgs = 1;
 			{
-				std::lock_guard<std::recursive_mutex> ioLock(ComPrimitive::IoMutex());
+				std::lock_guard<std::recursive_mutex> ioLock(PassThruChannelManager::Instance().IoMutex());
 				ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
 			}
 			if (ret == STATUS_NOERROR)

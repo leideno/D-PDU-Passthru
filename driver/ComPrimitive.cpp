@@ -2,6 +2,7 @@
 #include "pdu_api.h"
 #include "dpdu.h"
 #include "ComPrimitive.h"
+#include "PassThruChannelManager.h"
 #include "Logger.h"
 #include "Settings.h"
 #include "j2534/j2534_v0404.h"
@@ -70,12 +71,6 @@ ComPrimitive::ComPrimitive(UNUM32 CoPType, UNUM32 CoPDataSize, UNUM8* pCoPData, 
 ComPrimitive::~ComPrimitive()
 {
 	StopPeriodicTx();
-}
-
-std::recursive_mutex& ComPrimitive::IoMutex()
-{
-	static std::recursive_mutex s_ioMutex;
-	return s_ioMutex;
 }
 
 UNUM32 ComPrimitive::getHandle()
@@ -392,7 +387,7 @@ void ComPrimitive::PeriodicTxThread(unsigned long channelID)
 		PDU_EVENT_ITEM* pEvt = nullptr;
 		long ret;
 		{
-			std::lock_guard<std::recursive_mutex> ioLock(IoMutex());
+			std::lock_guard<std::recursive_mutex> ioLock(PassThruChannelManager::Instance().IoMutex());
 			// Re-resolve the channel through the owning CLL so a bus switch
 			// (which may have reused this channel ID for another bus) cannot
 			// silently redirect periodic frames to the wrong bus.
