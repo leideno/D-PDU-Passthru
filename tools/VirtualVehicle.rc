@@ -1,0 +1,3 @@
+// Application manifest: Common Controls v6 (themed controls) + supportedOS
+// entries so Windows applies current theming/DPI behaviour to this GUI app.
+1 24 "VirtualVehicle.manifest"

@@ -51,7 +51,7 @@ ifeq ($(GIT_BRANCH),)
 GIT_BRANCH := unknown
 endif
 RELEASE_ZIP := D-PDU_Passthru_$(GIT_BRANCH).zip
-RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe VirtualVehicle.exe pdu_api_root.xml MDF_DPDU.xml DPDUPassthru.ini pdu.reg
+RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe VirtualVehicle.exe pdu_api_root.xml MDF_DPDU.xml DPDUPassthru.ini
 WIN_TAR := $(shell cygpath -m /c/Windows/System32/tar.exe 2>/dev/null || echo C:/Windows/System32/tar.exe)
 ZIP_PATH := $(shell cygpath -m $(RELEASE_ZIP) 2>/dev/null || echo $(RELEASE_ZIP))
 
@@ -84,21 +84,50 @@ $(BUILD_DIR)/ConfigApp.res.o: $(CONFIG_RC)
 	@mkdir -p $(dir $@)
 	windres -I driver/driver-config-tool $< $@
 
-$(CONFIG_TARGET): $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(BUILD_DIR)/version.h
-	$(CXX) $(CXXFLAGS) -mwindows -municode $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o \
+# Config tool theming manifest (see VirtualVehicle.res.o below for the
+# MinGW default-manifest suppression this relies on).
+CONFIG_MANIFEST_RES := $(BUILD_DIR)/ConfigApp.manifest.res.o
+$(CONFIG_MANIFEST_RES): driver/driver-config-tool/ConfigApp.manifest.rc driver/driver-config-tool/ConfigApp.manifest
+	@mkdir -p $(dir $@)
+	windres -I driver/driver-config-tool $< $@
+
+$(CONFIG_TARGET): $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(CONFIG_MANIFEST_RES) $(BUILD_DIR)/no-default-manifest/default-manifest.o $(BUILD_DIR)/version.h
+	$(CXX) $(CXXFLAGS) -mwindows -municode $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(CONFIG_MANIFEST_RES) -B$(BUILD_DIR)/no-default-manifest \
 		$(LDFLAGS) -o $@ -lcomctl32 -lgdi32
 
 $(TOOLS_RES): $(TOOLS_RC) installer/Install-DPDUPassthru.ico
 	@mkdir -p $(dir $@)
 	windres -I installer $< $@
 
-$(TOOLS_TARGET): $(TOOLS_SRC) $(TOOLS_RES) $(BUILD_DIR)/version.h
-	$(CXX) $(CXXFLAGS) -mwindows -municode $(TOOLS_SRC) $(TOOLS_RES) $(LDFLAGS) -o $@ -lole32 -lshell32 -luuid
+# Installer theming manifest (see VirtualVehicle.res.o below for the
+# MinGW default-manifest suppression this relies on).
+TOOLS_MANIFEST_RES := $(BUILD_DIR)/Install-DPDUPassthru.manifest.res.o
+$(TOOLS_MANIFEST_RES): installer/Install-DPDUPassthru.manifest.rc installer/Install-DPDUPassthru.manifest
+	@mkdir -p $(dir $@)
+	windres -I installer $< $@
+
+$(TOOLS_TARGET): $(TOOLS_SRC) $(TOOLS_RES) $(TOOLS_MANIFEST_RES) $(BUILD_DIR)/no-default-manifest/default-manifest.o $(BUILD_DIR)/version.h
+	$(CXX) $(CXXFLAGS) -mwindows -municode $(TOOLS_SRC) $(TOOLS_RES) $(TOOLS_MANIFEST_RES) -B$(BUILD_DIR)/no-default-manifest $(LDFLAGS) -o $@ -lole32 -lshell32 -luuid
 
 # Virtual-vehicle ECU responder for bench testing with a second J2534 adapter.
-$(VIRTUAL_TARGET): tools/VirtualVehicle.cpp driver/j2534/j2534_v0404.h
+# GUI app (-mwindows); with CLI arguments it attaches to the parent console
+# and runs in the original headless mode. The .rc embeds the application
+# manifest (Common Controls v6 theming + supportedOS/DPI awareness).
+$(BUILD_DIR)/VirtualVehicle.res.o: tools/VirtualVehicle.rc tools/VirtualVehicle.manifest
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -municode -Wno-array-bounds -Wno-stringop-overflow $< $(LDFLAGS) -o $@
+	windres -I tools $< $@
+
+# MinGW auto-links a default-manifest.o (no Common Controls dependency) into
+# every non-shared executable, which collides with our embedded manifest.
+# An empty default-manifest.o earlier on the -B search path suppresses it.
+$(BUILD_DIR)/no-default-manifest/default-manifest.o:
+	@mkdir -p $(dir $@)
+	@printf 'void __vv_no_default_manifest(void) {}\n' > $(BUILD_DIR)/no-default-manifest/empty.cpp
+	$(CXX) -c $(ARCH_FLAGS) $(BUILD_DIR)/no-default-manifest/empty.cpp -o $@
+
+$(VIRTUAL_TARGET): tools/VirtualVehicle.cpp driver/j2534/j2534_v0404.h $(BUILD_DIR)/VirtualVehicle.res.o $(BUILD_DIR)/no-default-manifest/default-manifest.o
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -mwindows -municode -Wno-array-bounds -Wno-stringop-overflow -B$(BUILD_DIR)/no-default-manifest $< $(BUILD_DIR)/VirtualVehicle.res.o $(LDFLAGS) -o $@ -lcomctl32 -lcomdlg32 -luxtheme
 
 test: $(TEST_TARGET)
 	$(TEST_TARGET)

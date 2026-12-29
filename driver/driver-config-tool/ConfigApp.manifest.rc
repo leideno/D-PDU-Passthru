@@ -1,0 +1,6 @@
+// Application manifest: Common Controls v6 (themed controls) + supportedOS
+// entries so Windows applies current theming/DPI behaviour. Kept separate
+// from the dialog/icon .rc so CMake/MinGW builds can skip it (MinGW
+// auto-links a default manifest that would collide; the Makefile
+// suppresses that one).
+1 24 "ConfigApp.manifest"

@@ -443,6 +443,132 @@ namespace
 		return path.substr(0, path.find_last_of(L'\\'));
 	}
 
+	// --- Windows theming / light-dark --------------------------------------
+	// Same approach as VirtualVehicle and the DPDUPassthru debug window:
+	// follow the Windows app theme (live, via WM_SETTINGCHANGE), using
+	// per-window APIs only. APIs are loaded dynamically to avoid extra
+	// import-library links.
+	bool g_dark = false;
+	HBRUSH g_brDarkBg = nullptr;
+	constexpr COLORREF kDarkBg = RGB(32, 32, 32);
+	constexpr COLORREF kDarkText = RGB(241, 241, 241);
+
+	using PFNSETWINDOWTHEME = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+	using PFNALLOWDARKMODEFORWINDOW = BOOL(WINAPI*)(HWND, BOOL);
+	using PFNDWMSETWINDOWATTRIBUTE = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+	PFNSETWINDOWTHEME g_pfnSetWindowTheme = nullptr;
+	PFNALLOWDARKMODEFORWINDOW g_pfnAllowDarkModeForWindow = nullptr;
+	PFNDWMSETWINDOWATTRIBUTE g_pfnDwmSetWindowAttribute = nullptr;
+	bool g_themeApisTried = false;
+
+	void LoadThemeApis()
+	{
+		if (g_themeApisTried) return;
+		g_themeApisTried = true;
+		if (HMODULE ux = LoadLibraryW(L"uxtheme.dll"))
+		{
+			g_pfnSetWindowTheme = reinterpret_cast<PFNSETWINDOWTHEME>(
+				reinterpret_cast<void*>(GetProcAddress(ux, "SetWindowTheme")));
+			g_pfnAllowDarkModeForWindow = reinterpret_cast<PFNALLOWDARKMODEFORWINDOW>(
+				reinterpret_cast<void*>(GetProcAddress(ux, reinterpret_cast<LPCSTR>(static_cast<INT_PTR>(133)))));
+		}
+		if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll"))
+		{
+			g_pfnDwmSetWindowAttribute = reinterpret_cast<PFNDWMSETWINDOWATTRIBUTE>(
+				reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
+		}
+	}
+
+	bool SystemUsesDark()
+	{
+		DWORD v = 1, bytes = sizeof(v);
+		if (RegGetValueW(HKEY_CURRENT_USER,
+				L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+				L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &v, &bytes) == ERROR_SUCCESS)
+		{
+			return v == 0;
+		}
+		return false;
+	}
+
+	BOOL CALLBACK ThemeChildProc(HWND child, LPARAM)
+	{
+		if (g_pfnAllowDarkModeForWindow)
+			g_pfnAllowDarkModeForWindow(child, g_dark ? TRUE : FALSE);
+		const int id = GetDlgCtrlID(child);
+		if (id == kIdInstall || id == kIdRemove || id == kIdClose)
+		{
+			// Owner-drawn flat buttons: never theme them.
+			if (g_pfnSetWindowTheme)
+				g_pfnSetWindowTheme(child, L"", L"");
+		}
+		else if (g_pfnSetWindowTheme)
+		{
+			g_pfnSetWindowTheme(child, g_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+		}
+		RedrawWindow(child, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+		return TRUE;
+	}
+
+	void ApplyTheme(HWND hwnd)
+	{
+		LoadThemeApis();
+		const bool dark = SystemUsesDark();
+		g_dark = dark;
+		if (!g_brDarkBg) g_brDarkBg = CreateSolidBrush(kDarkBg);
+
+		if (g_pfnAllowDarkModeForWindow)
+			g_pfnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
+		if (g_pfnDwmSetWindowAttribute)
+		{
+			BOOL val = dark ? TRUE : FALSE;
+			if (FAILED(g_pfnDwmSetWindowAttribute(hwnd, 20, &val, sizeof(val))))
+				g_pfnDwmSetWindowAttribute(hwnd, 19, &val, sizeof(val));
+		}
+		SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND,
+			reinterpret_cast<LONG_PTR>(dark ? g_brDarkBg : GetSysColorBrush(COLOR_WINDOW)));
+		EnumChildWindows(hwnd, ThemeChildProc, 0);
+		RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+	}
+
+	// NOTE: system MessageBoxes are deliberately left at the default style
+	// (no CBT hook/subclass, no SetPreferredAppMode) -- themed popups looked
+	// out of place next to the stock dialog. See git history if ever wanted.
+
+	// Flat button style shared with the DPDUPassthru debug window toolbar.
+	void DrawFlatButton(const DRAWITEMSTRUCT* dis)
+	{
+		HDC dc = dis->hDC;
+		RECT rc = dis->rcItem;
+		const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+		const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+
+		HBRUSH face = CreateSolidBrush(g_dark ? (pressed ? RGB(82, 82, 82) : RGB(62, 62, 62))
+			: GetSysColor(COLOR_BTNFACE));
+		FillRect(dc, &rc, face);
+		DeleteObject(face);
+		HBRUSH border = CreateSolidBrush(g_dark ? RGB(135, 135, 135) : GetSysColor(COLOR_BTNSHADOW));
+		FrameRect(dc, &rc, border);
+		DeleteObject(border);
+
+		wchar_t text[64] = {};
+		GetWindowTextW(dis->hwndItem, text, 64);
+		HFONT oldFont = reinterpret_cast<HFONT>(SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT)));
+		SetBkMode(dc, TRANSPARENT);
+		SetTextColor(dc, disabled ? RGB(128, 128, 128) : (g_dark ? kDarkText : GetSysColor(COLOR_WINDOWTEXT)));
+		RECT textRc = rc;
+		if (pressed) { textRc.left++; textRc.top++; }
+		DrawTextW(dc, text, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		SelectObject(dc, oldFont);
+
+		if (dis->itemState & ODS_FOCUS)
+		{
+			RECT focus = rc;
+			InflateRect(&focus, -2, -2);
+			DrawFocusRect(dc, &focus);
+		}
+	}
+
 	LRESULT CALLBACK InstallerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	{
 		switch (msg)
@@ -458,6 +584,29 @@ namespace
 			{
 				SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hIcon));
 				SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIcon));
+			}
+			ApplyTheme(hwnd); // intro static exists here; full pass in RunGui
+			break;
+		}
+		case WM_SETTINGCHANGE:
+			ApplyTheme(hwnd);
+			break;
+		case WM_CTLCOLORSTATIC:
+			if (g_dark)
+			{
+				HDC dc = reinterpret_cast<HDC>(wParam);
+				SetBkColor(dc, kDarkBg);
+				SetTextColor(dc, kDarkText);
+				return reinterpret_cast<LRESULT>(g_brDarkBg);
+			}
+			break;
+		case WM_DRAWITEM:
+		{
+			auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+			if (dis->CtlID == kIdInstall || dis->CtlID == kIdRemove || dis->CtlID == kIdClose)
+			{
+				DrawFlatButton(dis);
+				return 0;
 			}
 			break;
 		}
@@ -526,17 +675,18 @@ namespace
 		if (hwnd == nullptr) return 1;
 
 		int y = 54;
-		CreateWindowExW(0, L"BUTTON", L"Install", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+		CreateWindowExW(0, L"BUTTON", L"Install", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 			24, y, 110, 30, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kIdInstall)), hInstance, nullptr);
-		CreateWindowExW(0, L"BUTTON", L"Remove", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+		CreateWindowExW(0, L"BUTTON", L"Remove", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 			154, y, 110, 30, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kIdRemove)), hInstance, nullptr);
-		CreateWindowExW(0, L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+		CreateWindowExW(0, L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 			284, y, 110, 30, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kIdClose)), hInstance, nullptr);
 
 		HWND status = CreateWindowExW(0, L"STATIC", statusMessage.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT,
 			24, 104, 370, 36, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kIdStatus)), hInstance, nullptr);
 		SendMessageW(status, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
 
+		ApplyTheme(hwnd); // now that buttons + status exist
 		ShowWindow(hwnd, SW_SHOW);
 		UpdateWindow(hwnd);
 		MSG msg = {};

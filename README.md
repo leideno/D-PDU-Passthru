@@ -95,7 +95,7 @@ cmake -S . -B build -G "MinGW Makefiles"                              # MSYS2 MI
 `VirtualVehicle.exe` (included in the release zip, not installed) uses a second J2534 adapter as a software ECU, so the full Tech2Win → DPDUPassthru → adapter path can be exercised without a car:
 
 1. Wire the adapters: HS-CAN pins **6↔6, 14↔14** (+ ground 4/5), or SW-CAN **pin 1↔1** (+ ground). Keep the cable short; add a 120 Ω resistor across 6–14 if communication is flaky.
-2. On the "vehicle" adapter: `VirtualVehicle.exe --list`, then e.g. `VirtualVehicle.exe --dll=1 --bus=hscan` (index or full DLL path).
+2. On the "vehicle" adapter: run `VirtualVehicle.exe` — pick the J2534 device (or Browse for a DLL), HS/SW-CAN bus and options in the GUI, press **Start**, and watch the live RX/TX log (Clear / Save log… included). The original headless mode still works with arguments: `VirtualVehicle.exe --list`, then e.g. `VirtualVehicle.exe --dll=1 --bus=hscan` (index or full DLL path, `--id-le`, `--log-all`, `--duration=SEC`).
 3. Run Tech2Win through DPDUPassthru on the other adapter as usual. The tool logs every frame and answers `$3E/$10/$20/$22…` as an NG engine (`0x7E0`), transmission (`0x7E2`) or SW-CAN body module (`0x245`, extended addressing).
 
 Note a lone adapter on the bench cannot ACK CAN frames, so write timeouts with nothing connected are expected.

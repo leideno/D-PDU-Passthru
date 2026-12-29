@@ -5,10 +5,8 @@
 #include <commctrl.h>
 #include <string>
 
-#ifdef _MSC_VER
-#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
-#pragma comment(lib, "comctl32.lib")
-#endif
+// Common Controls v6 theming now comes from the embedded application
+// manifest (ConfigApp.manifest.rc; MSVC) / Makefile manifest object (MinGW).
 
 // Resource IDs
 #define IDI_APP_ICON                    101
@@ -46,6 +44,107 @@ struct AppSettings
 };
 
 AppSettings g_settings;
+
+// --- Windows theming / light-dark -------------------------------------------
+// Follows the Windows app theme live (same approach as VirtualVehicle and
+// the installer): SetPreferredAppMode (own process, so safe), per-window
+// AllowDarkModeForWindow, DWM immersive-dark frame, DarkMode_Explorer
+// themes, and owner-painted dialog/edit brushes. APIs are loaded
+// dynamically. Groupboxes are left unthemed: themed groupbox captions stay
+// black in dark mode, while an unthemed one takes its colour from
+// WM_CTLCOLORBTN below.
+bool g_dark = false;
+HBRUSH g_brDarkBg = nullptr;
+HBRUSH g_brDarkEdit = nullptr;
+constexpr COLORREF kDarkBg = RGB(32, 32, 32);
+constexpr COLORREF kDarkEdit = RGB(37, 37, 37);
+constexpr COLORREF kDarkText = RGB(241, 241, 241);
+
+using PFNSETPREFERREDAPPMODE = int(WINAPI*)(int);
+using PFNSETWINDOWTHEME = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+using PFNALLOWDARKMODEFORWINDOW = BOOL(WINAPI*)(HWND, BOOL);
+using PFNDWMSETWINDOWATTRIBUTE = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+PFNSETPREFERREDAPPMODE g_pfnSetPreferredAppMode = nullptr;
+PFNSETWINDOWTHEME g_pfnSetWindowTheme = nullptr;
+PFNALLOWDARKMODEFORWINDOW g_pfnAllowDarkModeForWindow = nullptr;
+PFNDWMSETWINDOWATTRIBUTE g_pfnDwmSetWindowAttribute = nullptr;
+bool g_themeApisTried = false;
+
+void LoadThemeApis()
+{
+    if (g_themeApisTried) return;
+    g_themeApisTried = true;
+    if (HMODULE ux = LoadLibraryW(L"uxtheme.dll"))
+    {
+        g_pfnSetPreferredAppMode = reinterpret_cast<PFNSETPREFERREDAPPMODE>(
+            reinterpret_cast<void*>(GetProcAddress(ux, reinterpret_cast<LPCSTR>(static_cast<INT_PTR>(135)))));
+        g_pfnSetWindowTheme = reinterpret_cast<PFNSETWINDOWTHEME>(
+            reinterpret_cast<void*>(GetProcAddress(ux, "SetWindowTheme")));
+        g_pfnAllowDarkModeForWindow = reinterpret_cast<PFNALLOWDARKMODEFORWINDOW>(
+            reinterpret_cast<void*>(GetProcAddress(ux, reinterpret_cast<LPCSTR>(static_cast<INT_PTR>(133)))));
+    }
+    if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll"))
+    {
+        g_pfnDwmSetWindowAttribute = reinterpret_cast<PFNDWMSETWINDOWATTRIBUTE>(
+            reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
+    }
+}
+
+bool SystemUsesDark()
+{
+    DWORD v = 1, bytes = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &v, &bytes) == ERROR_SUCCESS)
+    {
+        return v == 0;
+    }
+    return false;
+}
+
+void ApplyPreferredAppMode(bool dark)
+{
+    LoadThemeApis();
+    if (g_pfnSetPreferredAppMode)
+        g_pfnSetPreferredAppMode(dark ? 2 : 3); // ForceDark / ForceLight
+}
+
+BOOL CALLBACK ThemeChildProc(HWND child, LPARAM)
+{
+    if (g_pfnAllowDarkModeForWindow)
+        g_pfnAllowDarkModeForWindow(child, g_dark ? TRUE : FALSE);
+    if (g_pfnSetWindowTheme)
+    {
+        LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
+        if ((style & BS_TYPEMASK) == BS_GROUPBOX)
+            g_pfnSetWindowTheme(child, L"", L"");
+        else
+            g_pfnSetWindowTheme(child, g_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    }
+    RedrawWindow(child, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    return TRUE;
+}
+
+void ApplyTheme(HWND hwnd)
+{
+    LoadThemeApis();
+    const bool dark = SystemUsesDark();
+    g_dark = dark;
+    ApplyPreferredAppMode(dark);
+    if (!g_brDarkBg) g_brDarkBg = CreateSolidBrush(kDarkBg);
+    if (!g_brDarkEdit) g_brDarkEdit = CreateSolidBrush(kDarkEdit);
+
+    if (g_pfnAllowDarkModeForWindow)
+        g_pfnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
+    if (g_pfnDwmSetWindowAttribute)
+    {
+        BOOL val = dark ? TRUE : FALSE;
+        if (FAILED(g_pfnDwmSetWindowAttribute(hwnd, 20, &val, sizeof(val))))
+            g_pfnDwmSetWindowAttribute(hwnd, 19, &val, sizeof(val));
+    }
+    EnumChildWindows(hwnd, ThemeChildProc, 0);
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+}
 
 void LoadSettings()
 {
@@ -115,7 +214,34 @@ BOOL CALLBACK ConfigDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 SendMessage(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIcon));
             }
         }
+        ApplyTheme(hwnd);
         return TRUE;
+
+    case WM_SETTINGCHANGE:
+        ApplyTheme(hwnd);
+        return TRUE;
+
+    case WM_CTLCOLORDLG:
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORBTN:
+        if (g_dark)
+        {
+            HDC dc = reinterpret_cast<HDC>(wParam);
+            SetBkColor(dc, kDarkBg);
+            SetTextColor(dc, kDarkText);
+            return reinterpret_cast<LRESULT>(g_brDarkBg);
+        }
+        break;
+
+    case WM_CTLCOLOREDIT:
+        if (g_dark)
+        {
+            HDC dc = reinterpret_cast<HDC>(wParam);
+            SetBkColor(dc, kDarkEdit);
+            SetTextColor(dc, kDarkText);
+            return reinterpret_cast<LRESULT>(g_brDarkEdit);
+        }
+        break;
 
     case WM_COMMAND:
         switch (LOWORD(wParam))
@@ -152,6 +278,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmd
     // Initialize common controls
     INITCOMMONCONTROLSEX icc = { sizeof(INITCOMMONCONTROLSEX), ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);
+    ApplyPreferredAppMode(SystemUsesDark());
 
     // Create dialog
     DialogBox(hInstance, MAKEINTRESOURCE(IDD_CONFIG_DIALOG), NULL, ConfigDlgProc);

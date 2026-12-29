@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <richedit.h>
 
+#include <atomic>
 #include <queue>
 #include <deque>
 #include <mutex>
@@ -62,6 +63,116 @@ namespace
 	std::mutex g_uiExitMutex;
 	std::condition_variable g_uiExitCv;
 	bool g_uiThreadRunning = false;
+
+	// --- Light/dark theming -------------------------------------------------
+	// Follows the Windows app theme, like VirtualVehicle, but DLL-safe: this
+	// code runs inside the host (Tech2Win) process, so only per-window APIs
+	// are used -- never SetPreferredAppMode, which is process-wide and would
+	// re-theme the host. All theme APIs are loaded dynamically from
+	// uxtheme/dwmapi so no import-library link changes are needed.
+	std::atomic<bool> g_dark{ false };
+	// False until ApplyDebugTheme has run on the UI thread. Lines queued
+	// before the window is created (early DLL init) must not use g_dark's
+	// initial false or they get light-theme black text on the dark edit.
+	std::atomic<bool> g_themeApplied{ false };
+	HBRUSH g_brDarkBg = nullptr;
+	HBRUSH g_brDarkEdit = nullptr;
+	constexpr COLORREF kDarkBg = RGB(32, 32, 32);
+	constexpr COLORREF kDarkEdit = RGB(37, 37, 37);
+	constexpr COLORREF kDarkText = RGB(241, 241, 241);
+
+	using PFNSETWINDOWTHEME = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+	using PFNALLOWDARKMODEFORWINDOW = BOOL(WINAPI*)(HWND, BOOL);
+	using PFNDWMSETWINDOWATTRIBUTE = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+	PFNSETWINDOWTHEME g_pfnSetWindowTheme = nullptr;
+	PFNALLOWDARKMODEFORWINDOW g_pfnAllowDarkModeForWindow = nullptr;
+	PFNDWMSETWINDOWATTRIBUTE g_pfnDwmSetWindowAttribute = nullptr;
+	bool g_themeApisTried = false;
+
+	void LoadThemeApis()
+	{
+		if (g_themeApisTried) return;
+		g_themeApisTried = true;
+		if (HMODULE ux = LoadLibraryW(L"uxtheme.dll"))
+		{
+			g_pfnSetWindowTheme = reinterpret_cast<PFNSETWINDOWTHEME>(
+				reinterpret_cast<void*>(GetProcAddress(ux, "SetWindowTheme")));
+			g_pfnAllowDarkModeForWindow = reinterpret_cast<PFNALLOWDARKMODEFORWINDOW>(
+				reinterpret_cast<void*>(GetProcAddress(ux, reinterpret_cast<LPCSTR>(static_cast<INT_PTR>(133)))));
+		}
+		if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll"))
+		{
+			g_pfnDwmSetWindowAttribute = reinterpret_cast<PFNDWMSETWINDOWATTRIBUTE>(
+				reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
+		}
+	}
+
+	bool SystemUsesDarkTheme()
+	{
+		DWORD v = 1, bytes = sizeof(v);
+		if (RegGetValueW(HKEY_CURRENT_USER,
+				L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+				L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &v, &bytes) == ERROR_SUCCESS)
+		{
+			return v == 0;
+		}
+		return false;
+	}
+
+	BOOL CALLBACK ThemeChildProc(HWND child, LPARAM)
+	{
+		if (g_pfnAllowDarkModeForWindow)
+			g_pfnAllowDarkModeForWindow(child, g_dark.load() ? TRUE : FALSE);
+		// Toolbar buttons are owner-drawn (see DrawToolbarButton): a DLL
+		// cannot rely on the host exe's manifest for themed buttons, and
+		// classic buttons ignore WM_CTLCOLORBTN colours.
+		const int childId = GetDlgCtrlID(child);
+		if (childId == kExportCsvId || childId == kExportJsonId || childId == kClearId)
+		{
+			if (g_pfnSetWindowTheme)
+				g_pfnSetWindowTheme(child, L"", L"");
+			RedrawWindow(child, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+			return TRUE;
+		}
+		if (g_pfnSetWindowTheme)
+			g_pfnSetWindowTheme(child, g_dark.load() ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+		RedrawWindow(child, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+		return TRUE;
+	}
+
+	// UI-thread only. Existing log text keeps its colours; newly appended
+	// lines pick up colours muted/brightened for the active theme (see
+	// AppendLog).
+	void ApplyDebugTheme(HWND hwnd)
+	{
+		LoadThemeApis();
+		const bool dark = SystemUsesDarkTheme();
+		g_dark.store(dark);
+		g_themeApplied.store(true);
+		if (!g_brDarkBg) g_brDarkBg = CreateSolidBrush(kDarkBg);
+		if (!g_brDarkEdit) g_brDarkEdit = CreateSolidBrush(kDarkEdit);
+
+		if (g_pfnAllowDarkModeForWindow)
+			g_pfnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
+		if (g_pfnDwmSetWindowAttribute)
+		{
+			BOOL val = dark ? TRUE : FALSE;
+			if (FAILED(g_pfnDwmSetWindowAttribute(hwnd, 20, &val, sizeof(val))))
+				g_pfnDwmSetWindowAttribute(hwnd, 19, &val, sizeof(val));
+		}
+
+		SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND,
+			reinterpret_cast<LONG_PTR>(dark ? g_brDarkBg : GetSysColorBrush(COLOR_WINDOW)));
+
+		EnumChildWindows(hwnd, ThemeChildProc, 0);
+
+		if (g_editHandle != nullptr)
+		{
+			SendMessageW(g_editHandle, EM_SETBKGNDCOLOR, 0,
+				static_cast<LPARAM>(dark ? kDarkEdit : GetSysColor(COLOR_WINDOW)));
+		}
+		RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+	}
 
 	void AbortAutoClose(HWND hwnd)
 	{
@@ -304,6 +415,40 @@ namespace
 		CloseHandle(file);
 	}
 
+	void DrawToolbarButton(const DRAWITEMSTRUCT* dis)
+	{
+		HDC dc = dis->hDC;
+		RECT rc = dis->rcItem;
+		const bool dark = g_dark.load();
+		const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+		const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+
+		HBRUSH face = CreateSolidBrush(dark ? (pressed ? RGB(82, 82, 82) : RGB(62, 62, 62))
+			: GetSysColor(COLOR_BTNFACE));
+		FillRect(dc, &rc, face);
+		DeleteObject(face);
+		HBRUSH border = CreateSolidBrush(dark ? RGB(135, 135, 135) : GetSysColor(COLOR_BTNSHADOW));
+		FrameRect(dc, &rc, border);
+		DeleteObject(border);
+
+		wchar_t text[64] = {};
+		GetWindowTextW(dis->hwndItem, text, 64);
+		HFONT oldFont = reinterpret_cast<HFONT>(SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT)));
+		SetBkMode(dc, TRANSPARENT);
+		SetTextColor(dc, disabled ? RGB(128, 128, 128) : (dark ? kDarkText : GetSysColor(COLOR_WINDOWTEXT)));
+		RECT textRc = rc;
+		if (pressed) { textRc.left++; textRc.top++; }
+		DrawTextW(dc, text, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		SelectObject(dc, oldFont);
+
+		if (dis->itemState & ODS_FOCUS)
+		{
+			RECT focus = rc;
+			InflateRect(&focus, -2, -2);
+			DrawFocusRect(dc, &focus);
+		}
+	}
+
 	LRESULT CALLBACK DebugWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
 		switch (message)
@@ -329,13 +474,13 @@ namespace
 				}
 			}
 
-			CreateWindowExW(0, L"BUTTON", L"Export CSV", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+			CreateWindowExW(0, L"BUTTON", L"Export CSV", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 				4, 3, 90, 22, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kExportCsvId)),
 				GetModuleHandleW(nullptr), nullptr);
-			CreateWindowExW(0, L"BUTTON", L"Export JSON", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+			CreateWindowExW(0, L"BUTTON", L"Export JSON", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 				98, 3, 95, 22, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kExportJsonId)),
 				GetModuleHandleW(nullptr), nullptr);
-			CreateWindowExW(0, L"BUTTON", L"Clear", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+			CreateWindowExW(0, L"BUTTON", L"Clear", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_OWNERDRAW,
 				197, 3, 70, 22, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kClearId)),
 				GetModuleHandleW(nullptr), nullptr);
 
@@ -367,6 +512,39 @@ namespace
 					wcscpy_s(cf.szFaceName, L"Segoe UI");
 					SendMessageW(g_editHandle, EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&cf));
 				}
+			}
+			ApplyDebugTheme(hwnd);
+			break;
+		}
+		case WM_SETTINGCHANGE:
+			ApplyDebugTheme(hwnd);
+			break;
+		case WM_CTLCOLORSTATIC:
+		case WM_CTLCOLORBTN:
+			if (g_dark.load())
+			{
+				HDC dc = reinterpret_cast<HDC>(wParam);
+				SetBkColor(dc, kDarkBg);
+				SetTextColor(dc, kDarkText);
+				return reinterpret_cast<LRESULT>(g_brDarkBg);
+			}
+			break;
+		case WM_CTLCOLOREDIT:
+			if (g_dark.load())
+			{
+				HDC dc = reinterpret_cast<HDC>(wParam);
+				SetBkColor(dc, kDarkEdit);
+				SetTextColor(dc, kDarkText);
+				return reinterpret_cast<LRESULT>(g_brDarkEdit);
+			}
+			break;
+		case WM_DRAWITEM:
+		{
+			auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+			if (dis->CtlID == kExportCsvId || dis->CtlID == kExportJsonId || dis->CtlID == kClearId)
+			{
+				DrawToolbarButton(dis);
+				return 0;
 			}
 			break;
 		}
@@ -634,17 +812,23 @@ void DebugWindow::AppendLog(const std::string& message)
 		g_records.push_back(TraceRecord{ timestamp, level, text });
 
 		// Errors get a red X, warnings an orange asterisk; other lines are plain.
+		// Colours are chosen for the active theme: the light-theme values are
+		// unreadable on the dark edit background.
 		std::wstring prefix;
-		COLORREF color = RGB(0, 0, 0);
+		// Before the window exists g_dark is still its initial false; read
+		// the system theme directly so pre-window queued lines are not
+		// baked with light-theme colours.
+		const bool dark = g_themeApplied.load() ? g_dark.load() : SystemUsesDarkTheme();
+		COLORREF color = dark ? kDarkText : RGB(0, 0, 0);
 		if (level == "ERROR")
 		{
 			prefix = L"\u2717 ";
-			color = RGB(200, 0, 0);
+			color = dark ? RGB(255, 96, 96) : RGB(200, 0, 0);
 		}
 		else if (level == "WARN")
 		{
 			prefix = L"* ";
-			color = RGB(205, 130, 0);
+			color = dark ? RGB(255, 170, 60) : RGB(205, 130, 0);
 		}
 
 		if (g_logQueue.size() >= kMaxQueuedLines)
