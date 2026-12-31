@@ -4,7 +4,7 @@ A 32-bit **ISO 22900-2 (D-PDU API)** to **SAE J2534** shim. It lets D-PDU diagno
 
 The primary validated host is **GM Tech2Win**, but the implementation follows ISO 22900-2 and SAE J2534-1/-2 rather than hard-coding Tech2Win behaviour.
 
-**Current version: 1.2.1**
+**Current version: 1.2.3**
 
 ## Status
 
