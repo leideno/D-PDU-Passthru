@@ -42,6 +42,12 @@ long J1850ComPrimitive::StartComm(EventItemPtr& pEvt)
 		return ERR_INVALID_MSG;
 	}
 
+	if (m_CoPData.size() > sizeof(PASSTHRU_MSG::Data))
+	{
+		LOGGER.logWarn("ComPrimitive/J1850StartComm", "request too large (%u bytes)", m_CoPData.size());
+		return ERR_INVALID_MSG;
+	}
+
 	LogFrame("TX", m_CoPData.data(), static_cast<unsigned long>(m_CoPData.size()));
 
 	unsigned long numMsgs = 1;
