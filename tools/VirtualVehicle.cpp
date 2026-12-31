@@ -18,8 +18,8 @@
 // console). The original command-line mode is unchanged when arguments are
 // given:
 //
-//   VirtualVehicle.exe [--dll=PATH] [--list] [--bus=hscan|swcan]
-//                      [--id-le] [--duration=SEC]
+//   VirtualVehicle.exe [--dll=PATH] [--list] [--bus=hscan|swcan|kline]
+//                      [--id-le] [--log-all] [--duration=SEC]
 //
 // Raw CAN + onboard ISO-TP keeps this independent of the adapter's own
 // ISO15765 implementation, which varies widely between devices.
@@ -187,8 +187,10 @@ static std::vector<uint8_t> EcuResponse(const Ecu& ecu, const std::vector<uint8_
 
 struct VehicleConfig
 {
+	enum class Bus { HsCan = 0, SwCan = 1, KLine = 2 };
 	std::string dllPath;
-	bool isSwCan = false;
+	Bus bus = Bus::HsCan;
+	bool IsSwCan() const { return bus == Bus::SwCan; }
 	bool idLittleEndian = false;
 	bool logAllFrames = false;
 	unsigned long durationSec = 0; // 0 = run until stopped
@@ -223,14 +225,19 @@ public:
 		}
 		Log("Device opened, ID=%lu", deviceId);
 
-		const unsigned long baud = cfg_.isSwCan ? 33333 : 500000;
-		const unsigned long pins = cfg_.isSwCan ? 0x0100ul : 0x060Eul;
+		if (cfg_.bus == VehicleConfig::Bus::KLine)
+		{
+			return RunKLineEcho(deviceId);
+		}
+
+		const unsigned long baud = cfg_.IsSwCan() ? 33333 : 500000;
+		const unsigned long pins = cfg_.IsSwCan() ? 0x0100ul : 0x060Eul;
 
 		// Connect fallback chain: J2534-2 pin-select first, then the adapter's
 		// hardwired base protocol (e.g. Godiag/SM2 OBD cable CAN pins).
 		struct Attempt { unsigned long proto; bool pinSelect; const char* label; };
 		std::vector<Attempt> attempts;
-		if (cfg_.isSwCan)
+		if (cfg_.IsSwCan())
 		{
 			attempts = { { SW_CAN_PS, true, "SW_CAN_PS" }, { CAN_PS, true, "CAN_PS" }, { CAN, false, "CAN (hardwired)" } };
 		}
@@ -270,7 +277,7 @@ public:
 		}
 		if (!connected)
 		{
-			Log("Could not connect on %s bus with this adapter.", cfg_.isSwCan ? "swcan" : "hscan");
+			Log("Could not connect on %s bus with this adapter.", cfg_.IsSwCan() ? "swcan" : "hscan");
 			pClose(deviceId);
 			return 1;
 		}
@@ -289,12 +296,12 @@ public:
 			pIoctl(channelId_, CLEAR_RX_BUFFER, nullptr, nullptr);
 		}
 
-		const std::vector<Ecu> ecus = cfg_.isSwCan
+		const std::vector<Ecu> ecus = cfg_.IsSwCan()
 			? std::vector<Ecu>{ { 0x245, 0x645, 0x0245, true } }
 			: std::vector<Ecu>{ { 0x7E0, 0x7E8, 0x07E0, false }, { 0x7E2, 0x7EA, 0x07E2, false } };
 
-		Log("Virtual vehicle ready (%s).", cfg_.isSwCan ? "swcan" : "hscan");
-		if (cfg_.isSwCan)
+		Log("Virtual vehicle ready (%s).", cfg_.IsSwCan() ? "swcan" : "hscan");
+		if (cfg_.IsSwCan())
 		{
 			// Best-effort high-voltage wakeup so SW-CAN modules wake the bus.
 			PASSTHRU_MSG hv;
@@ -420,6 +427,81 @@ private:
 		}
 		if (dir[0] == 'R') ++rxCount; else ++txCount;
 		log_(line);
+	}
+
+	// K-Line echo endpoint for bench-testing K-Line pin muxing (e.g.
+	// verifying J1962_PINS=0x0708 reaches a module wired to pin 8):
+	// plain ISO14230/ISO9141 channel, every received byte string echoed
+	// back verbatim. No KWP interpretation.
+	int RunKLineEcho(unsigned long deviceId)
+	{
+		struct Attempt { unsigned long proto; const char* label; };
+		const Attempt attempts[] = { { ISO14230, "ISO14230" }, { ISO9141, "ISO9141" } };
+		bool connected = false;
+		for (const auto& a : attempts)
+		{
+			unsigned long ch = 0;
+			long r = pConnect(deviceId, a.proto, ISO9141_NO_CHECKSUM, 10400, &ch);
+			if (r != STATUS_NOERROR)
+			{
+				Log("PassThruConnect(%s) failed %ld", a.label, r);
+				continue;
+			}
+			channelId_ = ch;
+			protocolId_ = a.proto;
+			connected = true;
+			Log("Connected: %s baud=10400 channel=%lu", a.label, ch);
+			break;
+		}
+		if (!connected)
+		{
+			Log("Could not connect K-Line with this adapter.");
+			pClose(deviceId);
+			return 1;
+		}
+		if (pStartMsgFilter)
+		{
+			PASSTHRU_MSG mask, pattern;
+			memset(&mask, 0, sizeof(mask));
+			memset(&pattern, 0, sizeof(pattern));
+			mask.ProtocolID = pattern.ProtocolID = protocolId_;
+			mask.DataSize = pattern.DataSize = 1;
+			unsigned long fid = 0;
+			long fr = pStartMsgFilter(channelId_, PASS_FILTER, &mask, &pattern, nullptr, &fid);
+			Log("All-pass filter: %s (%ld, id=%lu)", fr == STATUS_NOERROR ? "ok" : "failed", fr, fid);
+		}
+		pIoctl(channelId_, CLEAR_RX_BUFFER, nullptr, nullptr);
+		Log("K-Line echo ready. Wire this adapter's pin 7 to the other side's pin 8 to test 7+8 muxing; every received message is echoed back verbatim.");
+
+		ULONGLONG startTick = GetTickCount64();
+		while (!stop_.load())
+		{
+			if (cfg_.durationSec && (GetTickCount64() - startTick) / 1000 >= cfg_.durationSec) break;
+			PASSTHRU_MSG rx;
+			memset(&rx, 0, sizeof(rx));
+			unsigned long n = 1;
+			long r = pReadMsgs(channelId_, &rx, &n, 20);
+			if (r != STATUS_NOERROR || n == 0 || rx.DataSize == 0) continue;
+
+			StampLog("RX", rx.ProtocolID, rx.Data, rx.DataSize);
+			PASSTHRU_MSG tx = rx;
+			tx.ProtocolID = protocolId_;
+			tx.TxFlags = 0;
+			unsigned long tn = 1;
+			long wr = pWriteMsgs(channelId_, &tx, &tn, 250);
+			if (wr != STATUS_NOERROR)
+			{
+				Log("K-Line echo write failed %ld", wr);
+			}
+			else
+			{
+				StampLog("TX", protocolId_, tx.Data, tx.DataSize);
+			}
+		}
+		pDisconnect(channelId_);
+		pClose(deviceId);
+		Log("Stopped.");
+		return 0;
 	}
 
 	bool LoadDll(const std::string& path)
@@ -608,7 +690,12 @@ static int RunConsole(int argc, wchar_t* argv[])
 	}
 
 	VehicleConfig cfg;
-	cfg.isSwCan = (GetArg(argc, argv, L"--bus") == "swcan");
+	{
+		std::string busArg = GetArg(argc, argv, L"--bus");
+		cfg.bus = busArg == "swcan" ? VehicleConfig::Bus::SwCan
+			: busArg == "kline" ? VehicleConfig::Bus::KLine
+			: VehicleConfig::Bus::HsCan;
+	}
 	cfg.idLittleEndian = HasArg(argc, argv, L"--id-le");
 	cfg.logAllFrames = HasArg(argc, argv, L"--log-all");
 	std::string durStr = GetArg(argc, argv, L"--duration");
@@ -663,6 +750,7 @@ static int RunConsole(int argc, wchar_t* argv[])
 #define IDC_SAVE_BTN       1016
 #define IDC_COUNT_STATIC   1017
 #define IDC_DARK_CHECK     1018
+#define IDC_BUS_KLINE      1019
 #define TIMER_ID           1
 
 #define WM_APP_LOG_DONE    (WM_APP + 1) // worker finished; wParam = exit code
@@ -682,7 +770,7 @@ static bool g_running = false;
 // cannot be used: BM_SETCHECK/BM_GETCHECK are ignored on owner-drawn
 // BS_AUTORADIOBUTTONs (verified: state reads back unchecked), so the app
 // tracks the selection itself and paints it in WM_DRAWITEM.
-static bool g_busSwCan = false; // false = HS-CAN (default)
+static int g_busSel = 0; // 0=HS-CAN (default), 1=SW-CAN, 2=K-Line
 
 static std::wstring Widen(const std::string& s)
 {
@@ -715,7 +803,7 @@ static void AppendLogLine(const std::wstring& line)
 static void SetControlsEnabled(bool setupEnabled)
 {
 	const int ids[] = { IDC_DEVICE_COMBO, IDC_REFRESH_BTN, IDC_BROWSE_BTN, IDC_BUS_HSCAN,
-		IDC_BUS_SWSCAN, IDC_ID_LE_CHECK, IDC_LOG_ALL_CHECK, IDC_DURATION_EDIT };
+		IDC_BUS_SWSCAN, IDC_BUS_KLINE, IDC_ID_LE_CHECK, IDC_LOG_ALL_CHECK, IDC_DURATION_EDIT };
 	for (int id : ids) EnableWindow(GetDlgItem(g_hwnd, id), setupEnabled);
 	EnableWindow(GetDlgItem(g_hwnd, IDC_START_BTN), setupEnabled);
 	EnableWindow(GetDlgItem(g_hwnd, IDC_STOP_BTN), !setupEnabled);
@@ -807,7 +895,7 @@ static void StartWorker()
 
 	VehicleConfig cfg;
 	cfg.dllPath = g_comboDlls[sel];
-	cfg.isSwCan = g_busSwCan;
+	cfg.bus = static_cast<VehicleConfig::Bus>(g_busSel);
 	cfg.idLittleEndian = (IsDlgButtonChecked(g_hwnd, IDC_ID_LE_CHECK) == BST_CHECKED);
 	cfg.logAllFrames = (IsDlgButtonChecked(g_hwnd, IDC_LOG_ALL_CHECK) == BST_CHECKED);
 
@@ -945,7 +1033,7 @@ static BOOL CALLBACK ThemeChildProc(HWND child, LPARAM)
 	int id = GetDlgCtrlID(child);
 	LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
 	bool isGroupBox = (style & BS_TYPEMASK) == BS_GROUPBOX;
-	if (id == IDC_BUS_HSCAN || id == IDC_BUS_SWSCAN || isGroupBox)
+	if (id == IDC_BUS_HSCAN || id == IDC_BUS_SWSCAN || id == IDC_BUS_KLINE || isGroupBox)
 	{
 		SetWindowTheme(child, L"", L"");
 		RedrawWindow(child, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
@@ -1007,7 +1095,9 @@ static void DrawBusRadio(const DRAWITEMSTRUCT* dis)
 	HDC dc = dis->hDC;
 	RECT rc = dis->rcItem;
 	const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
-	const bool checked = (dis->CtlID == IDC_BUS_SWSCAN) == g_busSwCan;
+	const bool checked = (dis->CtlID == IDC_BUS_HSCAN && g_busSel == 0) ||
+		(dis->CtlID == IDC_BUS_SWSCAN && g_busSel == 1) ||
+		(dis->CtlID == IDC_BUS_KLINE && g_busSel == 2);
 
 	HBRUSH bg = g_dark ? g_brDarkBg : GetSysColorBrush(COLOR_BTNFACE);
 	FillRect(dc, &rc, bg);
@@ -1075,21 +1165,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			64, 54, 200, 16, IDC_BUS_HSCAN, hwnd);
 		MakeControl(L"BUTTON", L"SW-CAN 33.333 kbit/s (pin 1)", BS_AUTORADIOBUTTON | BS_OWNERDRAW,
 			64, 72, 200, 16, IDC_BUS_SWSCAN, hwnd);
-		// Initial selection (HS-CAN) is g_busSwCan=false, painted by
-		// DrawBusRadio; the buttons' own check state is not used.
+		MakeControl(L"BUTTON", L"K-Line echo 10400 (pin 7)", BS_AUTORADIOBUTTON | BS_OWNERDRAW,
+			64, 90, 200, 16, IDC_BUS_KLINE, hwnd);
+		// Initial selection (HS-CAN, g_busSel=0) is painted by DrawBusRadio;
+		// the buttons' own check state is not used.
 
 		MakeControl(L"BUTTON", L"Little-endian CAN IDs (--id-le)", BS_AUTOCHECKBOX | WS_TABSTOP,
 			300, 54, 200, 16, IDC_ID_LE_CHECK, hwnd);
 		MakeControl(L"BUTTON", L"Log all bus frames (not just ECU traffic)", BS_AUTOCHECKBOX | WS_TABSTOP,
 			300, 72, 250, 16, IDC_LOG_ALL_CHECK, hwnd);
 
-		MakeControl(L"STATIC", L"Auto-stop after (sec, 0 = forever):", SS_LEFT, 16, 98, 190, 16, 1022, hwnd);
-		MakeControl(L"EDIT", L"0", WS_BORDER | ES_NUMBER | WS_TABSTOP, 210, 96, 48, 20, IDC_DURATION_EDIT, hwnd);
+		MakeControl(L"STATIC", L"Auto-stop after (sec, 0 = forever):", SS_LEFT, 16, 118, 190, 16, 1022, hwnd);
+		MakeControl(L"EDIT", L"0", WS_BORDER | ES_NUMBER | WS_TABSTOP, 210, 116, 48, 20, IDC_DURATION_EDIT, hwnd);
 		MakeControl(L"BUTTON", L"Dark mode", BS_AUTOCHECKBOX | WS_TABSTOP,
 			270, 98, 120, 16, IDC_DARK_CHECK, hwnd);
 
-		MakeControl(L"BUTTON", L"Start", BS_PUSHBUTTON | WS_TABSTOP, 452, 92, 72, 26, IDC_START_BTN, hwnd);
-		MakeControl(L"BUTTON", L"Stop", BS_PUSHBUTTON | WS_TABSTOP, 532, 92, 72, 26, IDC_STOP_BTN, hwnd);
+		MakeControl(L"BUTTON", L"Start", BS_PUSHBUTTON | WS_TABSTOP, 452, 110, 72, 26, IDC_START_BTN, hwnd);
+		MakeControl(L"BUTTON", L"Stop", BS_PUSHBUTTON | WS_TABSTOP, 532, 110, 72, 26, IDC_STOP_BTN, hwnd);
 		EnableWindow(GetDlgItem(hwnd, IDC_STOP_BTN), FALSE);
 
 		g_logEdit = MakeControl(L"EDIT", L"",
@@ -1120,7 +1212,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 	case WM_DRAWITEM:
 	{
 		auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-		if (dis->CtlID == IDC_BUS_HSCAN || dis->CtlID == IDC_BUS_SWSCAN)
+		if (dis->CtlID == IDC_BUS_HSCAN || dis->CtlID == IDC_BUS_SWSCAN || dis->CtlID == IDC_BUS_KLINE)
 		{
 			DrawBusRadio(dis);
 			return TRUE;
@@ -1132,11 +1224,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 		{
 		case IDC_BUS_HSCAN:
 		case IDC_BUS_SWSCAN:
+		case IDC_BUS_KLINE:
 			if (HIWORD(wParam) == BN_CLICKED)
 			{
-				g_busSwCan = (LOWORD(wParam) == IDC_BUS_SWSCAN);
+				g_busSel = (LOWORD(wParam) == IDC_BUS_SWSCAN) ? 1
+					: (LOWORD(wParam) == IDC_BUS_KLINE) ? 2 : 0;
 				InvalidateRect(GetDlgItem(hwnd, IDC_BUS_HSCAN), nullptr, TRUE);
 				InvalidateRect(GetDlgItem(hwnd, IDC_BUS_SWSCAN), nullptr, TRUE);
+				InvalidateRect(GetDlgItem(hwnd, IDC_BUS_KLINE), nullptr, TRUE);
 			}
 			return 0;
 		case IDC_REFRESH_BTN: RefreshAdapters(); return 0;
