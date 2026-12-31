@@ -31,7 +31,7 @@ if(NOT BUILD_VERSION)
 endif()
 if(NOT BUILD_VERSION)
     # Pass -DDPDU_BUILD_VERSION=<tag> for release builds.
-    set(BUILD_VERSION "1.2.3")
+    set(BUILD_VERSION "1.2.4")
 endif()
 configure_file(driver/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" @ONLY)
 
