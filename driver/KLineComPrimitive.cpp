@@ -12,7 +12,6 @@
 #include <sstream>
 #include <memory>
 
-constexpr int POLL_TIMEOUT_MS = 10;
 constexpr int TIMEOUT_MS = 1000;
 
 const std::vector<UNUM8> MSG_TESTER_PRESENT_41 = { 0x80, 0x41, 0xf1, 0x01, 0x3e, 0xf1 };
@@ -162,47 +161,7 @@ long KLineComPrimitive::SendRecv(EventItemPtr& pEvt)
 		}
 	}
 
-	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
-	{
-		PASSTHRU_MSG rxMsg = { 0 };
-		unsigned long numMsgs = 1;
-		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
-		if (ret == STATUS_NOERROR && rxMsg.RxStatus == START_OF_MESSAGE)
-		{
-			memset(&rxMsg, 0, sizeof(rxMsg));
-			numMsgs = 1;
-			ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
-			if (ret == STATUS_NOERROR)
-			{
-				LOGGER.logTraffic("RX", rxMsg.Data, rxMsg.DataSize);
-				std::stringstream ss;
-				ss << "RX: ";
-				for (unsigned int i = 0; i < rxMsg.DataSize; ++i)
-				{
-					ss << std::hex << (int)rxMsg.Data[i] << " ";
-				}
-				ss << "RXStatus: " << std::hex << (int)rxMsg.RxStatus;
-
-				LOGGER.logInfo("ComPrimitive/SendRecv", ss.str().c_str());
-
-				if (m_CopCtrlData.NumReceiveCycles != -1)
-				{
-					--m_CopCtrlData.NumReceiveCycles;
-				}
-
-				GenerateResultEvent(pEvt, rxMsg.Data, rxMsg.DataSize);
-			}
-			else
-			{
-				LOGGER.logError("ComPrimitive/SendRecv", "_PassThruReadMsgs failed %u", ret);
-			}
-		}
-		else if (ret == ERR_TIMEOUT || ret == ERR_BUFFER_EMPTY)
-		{
-			LOGGER.logInfo("ComPrimitive/SendRecv", "Timeout while waiting SOM");
-			ret = STATUS_NOERROR;
-		}
-	}
+	ReceiveKLineMessage(pEvt, ret);
 
 	return ret;
 }

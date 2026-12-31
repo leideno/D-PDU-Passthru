@@ -196,6 +196,61 @@ void ComPrimitive::GenerateResultEvent(EventItemPtr& pEvt, const UNUM8* pData, U
 	pEvt = EventItemPtr(evt.release());
 }
 
+// Shared K-Line style single-message receive: 10 ms SOM poll, then full
+// read, RX logging, receive-cycle decrement, result event. Returns false
+// without touching ret when no receive cycles remain.
+bool ComPrimitive::ReceiveKLineMessage(EventItemPtr& pEvt, long& ret)
+{
+	if (!(m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1))
+	{
+		return false;
+	}
+
+	const unsigned long channelID = ResolveChannel();
+	constexpr int POLL_TIMEOUT_MS = 10;
+	constexpr int TIMEOUT_MS = 1000;
+
+	PASSTHRU_MSG rxMsg = { 0 };
+	unsigned long numMsgs = 1;
+	ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
+	if (ret == STATUS_NOERROR && rxMsg.RxStatus == START_OF_MESSAGE)
+	{
+		memset(&rxMsg, 0, sizeof(rxMsg));
+		numMsgs = 1;
+		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
+		if (ret == STATUS_NOERROR)
+		{
+			LOGGER.logTraffic("RX", rxMsg.Data, rxMsg.DataSize);
+			std::stringstream ss;
+			ss << "RX: ";
+			for (unsigned int i = 0; i < rxMsg.DataSize; ++i)
+			{
+				ss << std::hex << (int)rxMsg.Data[i] << " ";
+			}
+			ss << "RXStatus: " << std::hex << (int)rxMsg.RxStatus;
+
+			LOGGER.logInfo("ComPrimitive/SendRecv", ss.str().c_str());
+
+			if (m_CopCtrlData.NumReceiveCycles != -1)
+			{
+				--m_CopCtrlData.NumReceiveCycles;
+			}
+
+			GenerateResultEvent(pEvt, rxMsg.Data, rxMsg.DataSize);
+		}
+		else
+		{
+			LOGGER.logError("ComPrimitive/SendRecv", "_PassThruReadMsgs failed %u", ret);
+		}
+	}
+	else if (ret == ERR_TIMEOUT || ret == ERR_BUFFER_EMPTY)
+	{
+		LOGGER.logInfo("ComPrimitive/SendRecv", "Timeout while waiting SOM");
+		ret = STATUS_NOERROR;
+	}
+	return true;
+}
+
 bool ComPrimitive::IsGmlanHighVoltageWakeup() const
 {
 	if (m_j2534ProtocolID != SW_CAN_PS && m_j2534ProtocolID != SW_ISO15765_PS)

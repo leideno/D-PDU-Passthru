@@ -73,6 +73,11 @@ public:
 protected:
 	void GenerateStatusEvent(EventItemPtr& pEvt);
 	void GenerateResultEvent(EventItemPtr& pEvt, const UNUM8* pData, UNUM32 dataSize);
+	// Shared K-Line style single-message receive (KLineComPrimitive after
+	// TX, KW82ComPrimitive before TX): SOM poll + full read + RX logging +
+	// cycle decrement + result event. Returns false without touching ret
+	// when no receive cycles remain, preserving callers' return flow.
+	bool ReceiveKLineMessage(EventItemPtr& pEvt, long& ret);
 	// GMLAN SW-CAN: Tech2Win signals a high-voltage wakeup with payload 00 00 01 00.
 	bool IsGmlanHighVoltageWakeup() const;
 	long SendGmlanHighVoltageWakeup();
