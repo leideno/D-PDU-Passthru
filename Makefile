@@ -90,9 +90,28 @@ RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe Virtua
 WIN_TAR := $(shell cygpath -m /c/Windows/System32/tar.exe 2>/dev/null || echo C:/Windows/System32/tar.exe)
 ZIP_PATH := $(shell cygpath -m $(RELEASE_ZIP) 2>/dev/null || echo $(RELEASE_ZIP))
 
-.PHONY: all test stage install release_pkg package dist clean
+.PHONY: all test stage install release_pkg package dist clean help
 
 all: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET) $(VIRTUAL_TARGET)
+
+help:
+	@echo "Usage: make [target] [variables]"
+	@echo ""
+	@echo "Targets:"
+	@echo "  all           Build DPDUPassthru.dll + DPDUConfig + Install-DPDUPassthru + VirtualVehicle (default)"
+	@echo "  test          Build and run the unit tests (20 tests, mock J2534)"
+	@echo "  stage         Copy binaries into installer/"
+	@echo "  install       Stage, then launch the installer GUI (INSTALL_ARGS=install for direct elevated CLI)"
+	@echo "  release_pkg   Build D-PDU_Passthru_<branch>.zip (aliases: package, dist)"
+	@echo "  clean         Remove build artifacts"
+	@echo "  help          Show this help"
+	@echo ""
+	@echo "Variables:"
+	@echo "  ARCH=64           Build 64-bit (testing only; Tech2Win needs 32-bit)"
+	@echo "  USE_LLVM_MINGW=1  Use LLVM-MinGW clang/lld from LLVM_MINGW_BIN (default D:/Tools/llvm-mingw/bin)"
+	@echo "  CXX=<compiler>    Override compiler driver (default g++; auto-set by USE_LLVM_MINGW=1)"
+	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.4; CI stamps it from the git tag)"
+	@echo "  BUILD_DIR=dir     Build output directory (default build)"
 
 stage: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET) $(VIRTUAL_TARGET)
 	cp $(TARGET) installer/DPDUPassthru.dll
