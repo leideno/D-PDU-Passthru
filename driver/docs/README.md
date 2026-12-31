@@ -20,6 +20,9 @@ Currently present:
 * SAE J1850 (1994-02-15) — Class B network interface: VPW 10.4 kbit/s / PWM 41.6 kbit/s,
   frame format (SOF/EOD/IFR/EOF/IFS), CRC-8 (poly x8+x4+x3+x2+1, init all-ones,
   ones-complement byte; test vectors in Table 1) — reference for our J1850 pass-through
+* SAE J2411 (2000-02) — single-wire CAN (SWCAN) physical layer: 33.333 kbit/s normal mode,
+  high-voltage wakeup frames (≥3 dominant bit times, §5.3.5.3), 83.333 kbit/s high-speed
+  download mode with tool resistor — reference for our SW_CAN_PS / SW_CAN_HV_TX handling
 
 Text-searchable (ISO 9141-2 via the OCR copy, with the caveat above).
 Extraction used for searching during development lands in
