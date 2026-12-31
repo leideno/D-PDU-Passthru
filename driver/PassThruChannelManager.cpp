@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "PassThruChannelManager.h"
 #include "j2534/j2534_v0404.h"
 #include "j2534/shim_loader.h"

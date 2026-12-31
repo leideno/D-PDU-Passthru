@@ -28,9 +28,9 @@ CXXFLAGS += -std=c++20 -O2 -Wall -Wextra \
 	-I$(BUILD_DIR) -Idriver
 LDFLAGS += $(ARCH_FLAGS) -static -static-libgcc -static-libstdc++
 
-DRIVER_CORE_SRCS := $(filter-out driver/pch.cpp driver/dllmain.cpp,$(wildcard driver/*.cpp))
+DRIVER_CORE_SRCS := $(filter-out driver/dllmain.cpp,$(wildcard driver/*.cpp))
 DLL_SRCS := $(DRIVER_CORE_SRCS) driver/dllmain.cpp driver/j2534/shim_loader.cpp
-TEST_SRCS := $(filter-out driver/pch.cpp,$(wildcard driver/*.cpp driver/tests/*.cpp))
+TEST_SRCS := $(wildcard driver/*.cpp driver/tests/*.cpp)
 
 DLL_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(DLL_SRCS))
 TEST_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))

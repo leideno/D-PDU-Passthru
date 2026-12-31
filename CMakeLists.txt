@@ -37,7 +37,6 @@ configure_file(driver/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/versio
 
 file(GLOB DRIVER_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/driver/*.cpp")
 list(REMOVE_ITEM DRIVER_CORE_SOURCES
-    "${CMAKE_SOURCE_DIR}/driver/pch.cpp"
     "${CMAKE_SOURCE_DIR}/driver/dllmain.cpp")
 
 set(DRIVER_DEFINITIONS WIN32 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)

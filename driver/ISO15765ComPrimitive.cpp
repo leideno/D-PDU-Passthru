@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "pdu_api.h"
 #include "ISO15765ComPrimitive.h"
 #include "PassThruChannelManager.h"
@@ -220,7 +221,7 @@ long ISO15765ComPrimitive::StartComm(EventItemPtr& pEvt)
 	return ret;
 }
 
-long ISO15765ComPrimitive::StopComm(EventItemPtr& pEvt)
+long ISO15765ComPrimitive::StopComm()
 {
 	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;

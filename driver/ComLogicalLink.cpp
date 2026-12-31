@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "ComLogicalLink.h"
 #include "j2534/j2534_v0404.h"
 #include "j2534/shim_loader.h"
@@ -1380,8 +1381,8 @@ long ComLogicalLink::StartComm(std::shared_ptr<ComPrimitive> cop)
 
 long ComLogicalLink::StopComm(std::shared_ptr<ComPrimitive> cop)
 {
-	EventItemPtr pEvt; // discarded event deep-freed by deleter
-	long ret = cop->StopComm(pEvt);
+	// StopComm produces no event; the ONLINE status event is queued below.
+	long ret = cop->StopComm();
 
 	if (ret == STATUS_NOERROR)
 	{

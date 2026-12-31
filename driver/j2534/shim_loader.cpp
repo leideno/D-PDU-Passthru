@@ -20,7 +20,6 @@
 
 #include <windows.h>
 #include <cstring>
-//#include "../pch.h"
 
 #ifndef _T
 #ifdef UNICODE

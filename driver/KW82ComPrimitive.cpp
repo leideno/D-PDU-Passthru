@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "pdu_api.h"
 #include "KW82ComPrimitive.h"
 #include "Logger.h"
@@ -84,7 +85,7 @@ long KW82ComPrimitive::StartComm(EventItemPtr& pEvt)
 	return ret;
 }
 
-long KW82ComPrimitive::StopComm(EventItemPtr& pEvt)
+long KW82ComPrimitive::StopComm()
 {
 	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;

@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "pdu_api.h"
 #include "CANComPrimitive.h"
 #include "Logger.h"
@@ -99,7 +100,7 @@ long CANComPrimitive::StartComm(EventItemPtr& pEvt)
 	return ret;
 }
 
-long CANComPrimitive::StopComm(EventItemPtr& pEvt)
+long CANComPrimitive::StopComm()
 {
 	const unsigned long channelID = ResolveChannel();
 	long ret = STATUS_NOERROR;

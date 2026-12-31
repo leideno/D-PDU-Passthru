@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "pdu_api.h"
 #include "DelayComPrimitive.h"
 #include "Logger.h"
@@ -8,17 +9,17 @@
 #include <chrono>
 #include <thread>
 
-long DelayComPrimitive::StartComm(EventItemPtr& pEvt)
+long DelayComPrimitive::StartComm(EventItemPtr&)
 {
 	return STATUS_NOERROR;
 }
 
-long DelayComPrimitive::StopComm(EventItemPtr& pEvt)
+long DelayComPrimitive::StopComm()
 {
 	return STATUS_NOERROR;
 }
 
-long DelayComPrimitive::SendRecv(EventItemPtr& pEvt)
+long DelayComPrimitive::SendRecv(EventItemPtr&)
 {
 	if (m_CopCtrlData.Time > 0)
 	{

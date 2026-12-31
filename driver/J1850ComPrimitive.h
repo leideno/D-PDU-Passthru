@@ -9,6 +9,6 @@ public:
 		: ComPrimitive(CoPType, CoPDataSize, pCoPData, pCopCtrlData, pCoPTag, protocolID) {}
 
 	long StartComm(EventItemPtr& pEvt) override;
-	long StopComm(EventItemPtr& pEvt) override;
+	long StopComm() override;
 	long SendRecv(EventItemPtr& pEvt) override;
 };

@@ -1,4 +1,5 @@
-#include "pch.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include "pdu_api.h"
 #include "J1850ComPrimitive.h"
 #include "Logger.h"
@@ -88,7 +89,7 @@ long J1850ComPrimitive::StartComm(EventItemPtr& pEvt)
 	return ret;
 }
 
-long J1850ComPrimitive::StopComm(EventItemPtr& pEvt)
+long J1850ComPrimitive::StopComm()
 {
 	const unsigned long channelID = ResolveChannel();
 	StopPeriodicTx();

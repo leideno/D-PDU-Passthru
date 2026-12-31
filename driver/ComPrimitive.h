@@ -33,7 +33,7 @@ public:
 	void* GetTag() const { return m_pCoPTag; }
 
 	virtual long StartComm(EventItemPtr& pEvt) = 0;
-	virtual long StopComm(EventItemPtr& pEvt) = 0;
+	virtual long StopComm() = 0;
 	virtual long SendRecv(EventItemPtr& pEvt) = 0;
 
 	T_PDU_STATUS GetStatus();

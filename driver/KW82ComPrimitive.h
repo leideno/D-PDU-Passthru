@@ -10,7 +10,7 @@ public:
 	}
 
 	virtual long StartComm(EventItemPtr& pEvt);
-	virtual long StopComm(EventItemPtr& pEvt);
+	virtual long StopComm();
 	virtual long SendRecv(EventItemPtr& pEvt);
 };
 
