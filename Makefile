@@ -4,6 +4,13 @@
 # DPDUPassthru.dll. Install MinGW-w64 i686 (e.g. MSYS2 MINGW32) and run `make`.
 # Override with `make ARCH=64` to build a 64-bit DLL for testing only.
 #
+# LLVM-MinGW (clang/lld/libc++) is also supported:
+#   make USE_LLVM_MINGW=1
+# uses $(LLVM_MINGW_BIN) (default D:/Tools/llvm-mingw/bin) prefixed clang++
+# drivers (i686 by default, x86_64 with ARCH=64) and llvm-windres. Manual
+# equivalent: make CXX=<...>/i686-w64-mingw32-clang++ WINDRES=<...>/llvm-windres.
+# Note: GNU windres must NOT be mixed with ld.lld (it emits x64 .res.o).
+#
 # Targets:
 #   make            build build/DPDUPassthru.dll
 #   make test       build and run the unit tests
@@ -11,6 +18,34 @@
 #   make clean      remove build artifacts
 
 CXX ?= g++
+# Arch-prefixed windres by default: plain `windres` may resolve to
+# LLVM-MinGW's, which defaults to x86_64 objects and breaks 32-bit links
+# when llvm-mingw/bin precedes the GCC bin directory in PATH.
+ifeq ($(ARCH),64)
+  WINDRES_PFX := x86_64-w64-mingw32
+else
+  WINDRES_PFX := i686-w64-mingw32
+endif
+WINDRES ?= $(shell command -v $(WINDRES_PFX)-windres 2>/dev/null || command -v windres)
+LLVM_MINGW_BIN ?= D:/Tools/llvm-mingw/bin
+ifeq ($(USE_LLVM_MINGW),1)
+  ifeq ($(ARCH),64)
+    CXX := $(LLVM_MINGW_BIN)/x86_64-w64-mingw32-clang++.exe
+    WINDRES := $(LLVM_MINGW_BIN)/x86_64-w64-mingw32-windres.exe
+  else
+    CXX := $(LLVM_MINGW_BIN)/i686-w64-mingw32-clang++.exe
+    # Prefixed windres defaults to i686 output; plain llvm-windres defaults
+    # to x86_64 objects, which ld.lld rejects when linking 32-bit targets.
+    WINDRES := $(LLVM_MINGW_BIN)/i686-w64-mingw32-windres.exe
+  endif
+endif
+# GCC-only warning flags (clang warns on unknown -Wno-* options). Detect
+# clang by version output (name checks miss LLVM-MinGW's g++ alias).
+ifeq ($(shell $(CXX) --version 2>/dev/null | grep -ci clang),1)
+  STRINGOP_FLAG := -Wno-unknown-warning-option
+else
+  STRINGOP_FLAG := -Wno-stringop-overflow
+endif
 BUILD_DIR ?= build
 # CI overrides this with `git describe` output, so tag builds carry the exact tag.
 BUILD_VERSION ?= 1.2.4
@@ -82,14 +117,14 @@ $(TEST_TARGET): $(TEST_OBJS)
 
 $(BUILD_DIR)/ConfigApp.res.o: $(CONFIG_RC)
 	@mkdir -p $(dir $@)
-	windres -I driver/driver-config-tool $< $@
+	$(WINDRES) -I driver/driver-config-tool $< $@
 
 # Config tool theming manifest (see VirtualVehicle.res.o below for the
 # MinGW default-manifest suppression this relies on).
 CONFIG_MANIFEST_RES := $(BUILD_DIR)/ConfigApp.manifest.res.o
 $(CONFIG_MANIFEST_RES): driver/driver-config-tool/ConfigApp.manifest.rc driver/driver-config-tool/ConfigApp.manifest
 	@mkdir -p $(dir $@)
-	windres -I driver/driver-config-tool $< $@
+	$(WINDRES) -I driver/driver-config-tool $< $@
 
 $(CONFIG_TARGET): $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(CONFIG_MANIFEST_RES) $(BUILD_DIR)/no-default-manifest/default-manifest.o $(BUILD_DIR)/version.h
 	$(CXX) $(CXXFLAGS) -mwindows -municode $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(CONFIG_MANIFEST_RES) -B$(BUILD_DIR)/no-default-manifest \
@@ -97,14 +132,14 @@ $(CONFIG_TARGET): $(CONFIG_SRCS) $(BUILD_DIR)/ConfigApp.res.o $(CONFIG_MANIFEST_
 
 $(TOOLS_RES): $(TOOLS_RC) installer/Install-DPDUPassthru.ico
 	@mkdir -p $(dir $@)
-	windres -I installer $< $@
+	$(WINDRES) -I installer $< $@
 
 # Installer theming manifest (see VirtualVehicle.res.o below for the
 # MinGW default-manifest suppression this relies on).
 TOOLS_MANIFEST_RES := $(BUILD_DIR)/Install-DPDUPassthru.manifest.res.o
 $(TOOLS_MANIFEST_RES): installer/Install-DPDUPassthru.manifest.rc installer/Install-DPDUPassthru.manifest
 	@mkdir -p $(dir $@)
-	windres -I installer $< $@
+	$(WINDRES) -I installer $< $@
 
 $(TOOLS_TARGET): $(TOOLS_SRC) $(TOOLS_RES) $(TOOLS_MANIFEST_RES) $(BUILD_DIR)/no-default-manifest/default-manifest.o $(BUILD_DIR)/version.h
 	$(CXX) $(CXXFLAGS) -mwindows -municode $(TOOLS_SRC) $(TOOLS_RES) $(TOOLS_MANIFEST_RES) -B$(BUILD_DIR)/no-default-manifest $(LDFLAGS) -o $@ -lole32 -lshell32 -luuid
@@ -115,7 +150,7 @@ $(TOOLS_TARGET): $(TOOLS_SRC) $(TOOLS_RES) $(TOOLS_MANIFEST_RES) $(BUILD_DIR)/no
 # manifest (Common Controls v6 theming + supportedOS/DPI awareness).
 $(BUILD_DIR)/VirtualVehicle.res.o: tools/VirtualVehicle.rc tools/VirtualVehicle.manifest
 	@mkdir -p $(dir $@)
-	windres -I tools $< $@
+	$(WINDRES) -I tools $< $@
 
 # MinGW auto-links a default-manifest.o (no Common Controls dependency) into
 # every non-shared executable, which collides with our embedded manifest.
@@ -127,7 +162,7 @@ $(BUILD_DIR)/no-default-manifest/default-manifest.o:
 
 $(VIRTUAL_TARGET): tools/VirtualVehicle.cpp driver/j2534/j2534_v0404.h $(BUILD_DIR)/VirtualVehicle.res.o $(BUILD_DIR)/no-default-manifest/default-manifest.o
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -mwindows -municode -Wno-array-bounds -Wno-stringop-overflow -B$(BUILD_DIR)/no-default-manifest $< $(BUILD_DIR)/VirtualVehicle.res.o $(LDFLAGS) -o $@ -lcomctl32 -lcomdlg32 -luxtheme
+	$(CXX) $(CXXFLAGS) -mwindows -municode -Wno-array-bounds $(STRINGOP_FLAG) -B$(BUILD_DIR)/no-default-manifest $< $(BUILD_DIR)/VirtualVehicle.res.o $(LDFLAGS) -o $@ -lcomctl32 -lcomdlg32 -luxtheme
 
 test: $(TEST_TARGET)
 	$(TEST_TARGET)

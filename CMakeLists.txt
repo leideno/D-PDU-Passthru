@@ -71,10 +71,11 @@ endif()
 
 option(BUILD_CONFIG_TOOL "Build the settings configuration utility (DPDUConfig.exe)" ON)
 if(WIN32 AND BUILD_CONFIG_TOOL)
-    # Theming manifest via .rc with MSVC only (MinGW default manifest would
-    # collide; the Makefile suppresses it there). See installer below.
+    # Theming manifest via .rc with MSVC or LLVM-MinGW/Clang only (GCC
+    # MinGW auto-links a default manifest that would collide; the Makefile
+    # suppresses it there). See installer below.
     set(CONFIG_MANIFEST_RC "")
-    if(MSVC)
+    if(MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         set(CONFIG_MANIFEST_RC "${CMAKE_SOURCE_DIR}/driver/driver-config-tool/ConfigApp.manifest.rc")
     endif()
     add_executable(ConfigApp WIN32
@@ -92,10 +93,11 @@ if(WIN32 AND BUILD_CONFIG_TOOL)
     endif()
 endif()
 
-# Embed the theming manifest via .rc with MSVC only (MinGW auto-links its
-# own default manifest; see Makefile/Makefile entry for VirtualVehicle).
+# Embed the theming manifest via .rc with MSVC or LLVM-MinGW/Clang only
+# (GCC MinGW auto-links its own default manifest; see Makefile entry for
+# VirtualVehicle).
 set(INSTALLER_MANIFEST_RC "")
-if(MSVC)
+if(MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(INSTALLER_MANIFEST_RC "${CMAKE_SOURCE_DIR}/installer/Install-DPDUPassthru.manifest.rc")
 endif()
 add_executable(Install-DPDUPassthru WIN32
@@ -112,11 +114,13 @@ endif()
 target_link_libraries(Install-DPDUPassthru PRIVATE ole32 shell32 uuid)
 install(TARGETS Install-DPDUPassthru RUNTIME DESTINATION .)
 
-# Embed the theming manifest via .rc with MSVC. MinGW auto-links its own
-# default manifest (see Makefile for the suppression trick used there), and
-# embedding a second one fails the link with "multiple non-default manifests".
+# Embed the theming manifest via .rc with MSVC or LLVM-MinGW/Clang.
+# GCC MinGW auto-links its own default manifest (see Makefile for the
+# suppression trick used there); a second manifest fails that link with
+# "multiple non-default manifests". ld.lld has no such default, so Clang
+# builds embed it directly.
 set(VIRTUALVEHICLE_RC "")
-if(MSVC)
+if(MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(VIRTUALVEHICLE_RC "${CMAKE_SOURCE_DIR}/tools/VirtualVehicle.rc")
 endif()
 add_executable(VirtualVehicle WIN32 tools/VirtualVehicle.cpp ${VIRTUALVEHICLE_RC})
