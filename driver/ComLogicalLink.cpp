@@ -133,11 +133,37 @@ ComLogicalLink::ComLogicalLink(UNUM32 hMod, UNUM32 hCLL, unsigned long deviceID,
 	}
 	else if (m_protocol == CLL_ISO14230 || m_protocol == CLL_ISO9141 || m_protocol == CLL_KW82)
 	{
-		// K-Line on a non-default pin (default J2534-1 K-line is pin 7).
-		UNUM32 kPin = m_pins.empty() ? 0 : m_pins.front().DLCPinNumber;
-		if (kPin != 0 && kPin != 7)
+		// K-Line pin selection. Default J2534-1 K-line is pin 7 (no pin
+		// select needed). Some vehicles split modules across pins 7 and 8
+		// and require both muxed together (Tech2Win passes both pins);
+		// encode that as J1962_PINS = (7<<8)|8 so the adapter muxes them.
+		// A single non-default pin (e.g. 8 alone) keeps the old behaviour.
+		std::vector<UNUM32> kPins;
+		for (const auto& pin : m_pins)
 		{
-			m_j1962Pins = (kPin << 8);
+			if (pin.DLCPinNumber != 0 &&
+				std::find(kPins.begin(), kPins.end(), pin.DLCPinNumber) == kPins.end())
+			{
+				kPins.push_back(pin.DLCPinNumber);
+			}
+		}
+		if (kPins.size() >= 2)
+		{
+			const bool has7 = std::find(kPins.begin(), kPins.end(), 7) != kPins.end();
+			const UNUM32 primary = has7 ? 7 : kPins[0];
+			UNUM32 secondary = 0;
+			for (const UNUM32 p : kPins)
+			{
+				if (p != primary) { secondary = p; break; }
+			}
+			m_j1962Pins = (primary << 8) | secondary;
+			m_usePinSelect = true;
+			LOGGER.logInfo("ComLogicalLink", "K-Line pins %u+%u muxed via J1962_PINS=0x%04x",
+				primary, secondary, m_j1962Pins);
+		}
+		else if (kPins.size() == 1 && kPins[0] != 7)
+		{
+			m_j1962Pins = (kPins[0] << 8);
 			m_usePinSelect = true;
 		}
 	}

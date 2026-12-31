@@ -794,6 +794,30 @@ bool TestJ2534PinSelection()
     TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->config[J1962_PINS], (unsigned long)0x0100, "J1962_PINS = 0x0100 (SWCAN pin 1)");
     swCll.Disconnect();
 
+    // K-Line on pins 7+8 muxed together (vehicles split modules across both)
+    SetupMockJ2534();
+    MockPassThruOpen(nullptr, &deviceID);
+    PDU_PIN_DATA kPins[] = { { 7, 0x55 }, { 8, 0x55 } };
+    ComLogicalLink kCll(1, 3, deviceID, CLL_ISO14230, nullptr, false, kPins, 2);
+    TEST_ASSERT_EQ(kCll.Connect(), STATUS_NOERROR, "J2534-2 K-Line 7+8 connect succeeds");
+
+    channelID = g_mockDevice->channels.begin()->first;
+    TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->protocolID, (unsigned long)ISO14230_PS, "ISO14230_PS protocol used for 7+8");
+    TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->config[J1962_PINS], (unsigned long)0x0708, "J1962_PINS = 0x0708 (K-Line 7+8 mux)");
+    kCll.Disconnect();
+
+    // K-Line on pin 8 alone keeps single-pin selection
+    SetupMockJ2534();
+    MockPassThruOpen(nullptr, &deviceID);
+    PDU_PIN_DATA k8Pin[] = { { 8, 0x55 } };
+    ComLogicalLink k8Cll(1, 4, deviceID, CLL_ISO14230, nullptr, false, k8Pin, 1);
+    TEST_ASSERT_EQ(k8Cll.Connect(), STATUS_NOERROR, "J2534-2 K-Line pin 8 connect succeeds");
+
+    channelID = g_mockDevice->channels.begin()->first;
+    TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->protocolID, (unsigned long)ISO14230_PS, "ISO14230_PS protocol used for pin 8");
+    TEST_ASSERT_EQ(g_mockDevice->channels[channelID]->config[J1962_PINS], (unsigned long)0x0800, "J1962_PINS = 0x0800 (K-Line pin 8)");
+    k8Cll.Disconnect();
+
     return !g_testFailed;
 }
 
