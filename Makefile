@@ -4,11 +4,12 @@
 # DPDUPassthru.dll. Install MinGW-w64 i686 (e.g. MSYS2 MINGW32) and run `make`.
 # Override with `make ARCH=64` to build a 64-bit DLL for testing only.
 #
-# LLVM-MinGW (clang/lld/libc++) is also supported:
-#   make USE_LLVM_MINGW=1
-# uses $(LLVM_MINGW_BIN) (default D:/Tools/llvm-mingw/bin) prefixed clang++
-# drivers (i686 by default, x86_64 with ARCH=64) and llvm-windres. Manual
-# equivalent: make CXX=<...>/i686-w64-mingw32-clang++ WINDRES=<...>/llvm-windres.
+# LLVM-MinGW (clang/lld/libc++) is also supported. The compiler is
+# auto-selected from PATH (g++ first, else the arch-prefixed clang++);
+# force LLVM-MinGW with `make USE_LLVM_MINGW=1`. No toolchain paths are
+# hardcoded: drivers are found on PATH (i686 by default, x86_64 with
+# ARCH=64). If your toolchain is not on PATH, pass full paths instead:
+#   make CXX=<...>/i686-w64-mingw32-clang++ WINDRES=<...>/i686-w64-mingw32-windres
 # Note: GNU windres must NOT be mixed with ld.lld (it emits x64 .res.o).
 #
 # Targets:
@@ -17,26 +18,31 @@
 #   make install    copy build/DPDUPassthru.dll into installer/
 #   make clean      remove build artifacts
 
+# Compiler selection (first match wins):
+#   1. USE_LLVM_MINGW=1          -> arch-prefixed LLVM clang++/windres from PATH
+#   2. CXX set by the user       -> respected as-is (command line or environment)
+#   3. auto-select               -> g++ if on PATH, else arch-prefixed clang++
+#                                   if on PATH (no hardcoded toolchain paths)
 CXX ?= g++
-# Arch-prefixed windres by default: plain `windres` may resolve to
-# LLVM-MinGW's, which defaults to x86_64 objects and breaks 32-bit links
-# when llvm-mingw/bin precedes the GCC bin directory in PATH.
 ifeq ($(ARCH),64)
   WINDRES_PFX := x86_64-w64-mingw32
 else
   WINDRES_PFX := i686-w64-mingw32
 endif
+# Arch-prefixed windres by default: plain `windres` may resolve to
+# LLVM-MinGW's, which defaults to x86_64 objects and breaks 32-bit links
+# when llvm-mingw/bin precedes the GCC bin directory in PATH. Prefixed
+# windres defaults to the right arch for both GCC and LLVM toolchains.
 WINDRES ?= $(shell command -v $(WINDRES_PFX)-windres 2>/dev/null || command -v windres)
-LLVM_MINGW_BIN ?= D:/Tools/llvm-mingw/bin
 ifeq ($(USE_LLVM_MINGW),1)
-  ifeq ($(ARCH),64)
-    CXX := $(LLVM_MINGW_BIN)/x86_64-w64-mingw32-clang++.exe
-    WINDRES := $(LLVM_MINGW_BIN)/x86_64-w64-mingw32-windres.exe
-  else
-    CXX := $(LLVM_MINGW_BIN)/i686-w64-mingw32-clang++.exe
-    # Prefixed windres defaults to i686 output; plain llvm-windres defaults
-    # to x86_64 objects, which ld.lld rejects when linking 32-bit targets.
-    WINDRES := $(LLVM_MINGW_BIN)/i686-w64-mingw32-windres.exe
+  CXX := $(WINDRES_PFX)-clang++.exe
+  WINDRES := $(WINDRES_PFX)-windres.exe
+else ifeq ($(origin CXX),default)
+  ifeq ($(shell command -v g++ 2>/dev/null),)
+    ifneq ($(shell command -v $(WINDRES_PFX)-clang++ 2>/dev/null),)
+      CXX := $(WINDRES_PFX)-clang++.exe
+      WINDRES := $(WINDRES_PFX)-windres.exe
+    endif
   endif
 endif
 # GCC-only warning flags (clang warns on unknown -Wno-* options). Detect
@@ -87,7 +93,7 @@ GIT_BRANCH := unknown
 endif
 RELEASE_ZIP := D-PDU_Passthru_$(GIT_BRANCH).zip
 RELEASE_FILES := DPDUPassthru.dll DPDUConfig.exe Install-DPDUPassthru.exe VirtualVehicle.exe pdu_api_root.xml MDF_DPDU.xml DPDUPassthru.ini
-WIN_TAR := $(shell cygpath -m /c/Windows/System32/tar.exe 2>/dev/null || echo C:/Windows/System32/tar.exe)
+WIN_TAR := $(shell cygpath -m /c/Windows/System32/tar.exe 2>/dev/null || echo tar.exe)
 ZIP_PATH := $(shell cygpath -m $(RELEASE_ZIP) 2>/dev/null || echo $(RELEASE_ZIP))
 
 .PHONY: all test stage install release_pkg package dist clean help
@@ -108,8 +114,8 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  ARCH=64           Build 64-bit (testing only; Tech2Win needs 32-bit)"
-	@echo "  USE_LLVM_MINGW=1  Use LLVM-MinGW clang/lld from LLVM_MINGW_BIN (default D:/Tools/llvm-mingw/bin)"
-	@echo "  CXX=<compiler>    Override compiler driver (default g++; auto-set by USE_LLVM_MINGW=1)"
+	@echo "  USE_LLVM_MINGW=1  Use LLVM-MinGW clang/lld (prefixed drivers from PATH)"
+	@echo "  CXX=<compiler>    Override compiler driver (default: g++ if on PATH, else LLVM clang++ if on PATH)"
 	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.5.1; CI stamps it from the git tag)"
 	@echo "  BUILD_DIR=dir     Build output directory (default build)"
 
