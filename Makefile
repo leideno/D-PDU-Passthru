@@ -59,7 +59,7 @@ else
 endif
 BUILD_DIR ?= build
 # CI overrides this with `git describe` output, so tag builds carry the exact tag.
-BUILD_VERSION ?= 1.2.5.1
+BUILD_VERSION ?= 1.2.5.2
 
 ifeq ($(ARCH),64)
   ARCH_FLAGS :=
@@ -127,7 +127,7 @@ help:
 	@echo "  ARCH=64           Build 64-bit (testing only; Tech2Win needs 32-bit)"
 	@echo "  USE_LLVM=1        Use LLVM-MinGW clang/lld (prefixed drivers from PATH; alias USE_LLVM_MINGW=1)"
 	@echo "  CXX=<compiler>    Override compiler driver (default: g++ if on PATH, else LLVM clang++ if on PATH)"
-	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.5.1; CI stamps it from the git tag)"
+	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.5.2; CI stamps it from the git tag)"
 	@echo "  BUILD_DIR=dir     Build output directory (default build)"
 	@echo "  STRIP=1           Strip symbols/debug sections at link time (much smaller binaries)"
 
