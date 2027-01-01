@@ -76,19 +76,14 @@ MinGW-w64 i686 is the default toolchain and produces a self-contained DLL (C/C++
 # MSYS2 MinGW 32-bit shell
 pacman -S mingw-w64-i686-gcc make
 make            # build/DPDUPassthru.dll + DPDUConfig.exe + Install-DPDUPassthru.exe + VirtualVehicle.exe
-make test       # 18 unit tests
+make test       # 20 unit tests
 make stage      # copy binaries into installer/ (for packaging)
 make release_pkg # D-PDU_Passthru_<branch>.zip with all release files
 make install    # launch Install-DPDUPassthru.exe (GUI)
 ```
 
 `ARCH=64 make` builds a 64-bit DLL for testing only — Tech2Win cannot load it.
-
-CMake is also available as an alternative:
-```
-cmake -S . -B build -A Win32 && cmake --build build --config Release   # MSVC Build Tools
-cmake -S . -B build -G "MinGW Makefiles"                              # MSYS2 MINGW32
-```
+`make help` lists all targets and variables (including the LLVM-MinGW variant: `make USE_LLVM_MINGW=1`).
 
 ## Bench testing with a virtual vehicle
 
