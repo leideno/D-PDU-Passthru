@@ -83,7 +83,9 @@ make install    # launch Install-DPDUPassthru.exe (GUI)
 ```
 
 `ARCH=64 make` builds a 64-bit DLL for testing only — Tech2Win cannot load it.
-`make help` lists all targets and variables (including the LLVM-MinGW variant: `make USE_LLVM_MINGW=1`).
+`make help` lists all targets and variables.
+
+**LLVM-MinGW alternative:** with [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip) installed and its `bin` directory on `PATH`, `make USE_LLVM=1` builds with clang/lld/libc++ instead of GCC (the compiler is also auto-selected from `PATH` when no `g++` is present). Binaries come out roughly 40% smaller (statically linked libc++ vs libstdc++); GCC remains the default and CI toolchain. (`USE_LLVM_MINGW=1` is accepted as a legacy alias.)
 
 ## Bench testing with a virtual vehicle
 
