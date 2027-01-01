@@ -43,7 +43,7 @@ long KW82ComPrimitive::StartComm(EventItemPtr& pEvt)
 	{
 		LOGGER.logInfo("ComPrimitive/StartComm", "Connected to ECU, keywords: %x %x", keyword[0], keyword[1]);
 
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		unsigned long numMsgs = 1;
 		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
 		if (ret == STATUS_NOERROR && rxMsg.RxStatus == START_OF_MESSAGE)
@@ -92,7 +92,7 @@ long KW82ComPrimitive::StopComm()
 
 	LOGGER.logInfo("ComPrimitive/StopComm", "Terminating session");
 	unsigned long dataSize = 4;
-	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, 0, 0, dataSize, dataSize };
+	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, 0, 0, dataSize, dataSize, {} };
 	txMsg.Data[0] = 0x02;
 	txMsg.Data[1] = 0xB2;
 	txMsg.Data[2] = 0x00;
@@ -140,7 +140,7 @@ long KW82ComPrimitive::SendRecv(EventItemPtr& pEvt)
 
 		unsigned long dataSize = static_cast<unsigned long>(m_CoPData.size());
 		unsigned long txFlags = ApplyTxFlags();
-		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize };
+		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize, {} };
 
 		memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 

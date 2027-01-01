@@ -63,7 +63,7 @@ else()
     # MinGW: dllexport + --kill-at produces undecorated exports.
     target_compile_definitions(driver PRIVATE DRIVER_EXPORTS)
     target_compile_options(driver PRIVATE
-        -Wno-missing-field-initializers -Wno-unused-parameter)
+        -Wno-unused-parameter)
     target_link_options(driver PRIVATE
         "LINKER:--kill-at"
         -static -static-libgcc -static-libstdc++)

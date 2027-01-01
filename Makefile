@@ -57,7 +57,7 @@ else
 endif
 
 CXXFLAGS += -std=c++20 -O2 -Wall -Wextra \
-	-Wno-missing-field-initializers -Wno-unused-parameter $(ARCH_FLAGS) \
+	-Wno-unused-parameter $(ARCH_FLAGS) \
 	-DWIN32 -D_WIN32_WINNT=0x0601 -DUNICODE -D_UNICODE \
 	-D_CRT_SECURE_NO_WARNINGS -DDRIVER_EXPORTS \
 	-I$(BUILD_DIR) -Idriver

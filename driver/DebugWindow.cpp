@@ -485,7 +485,7 @@ namespace
 				197, 3, 70, 22, hwnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kClearId)),
 				GetModuleHandleW(nullptr), nullptr);
 
-			RECT clientRect = { 0 };
+			RECT clientRect = {};
 			GetClientRect(hwnd, &clientRect);
 			g_editHandle = CreateWindowExW(
 				WS_EX_CLIENTEDGE,

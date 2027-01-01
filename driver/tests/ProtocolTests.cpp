@@ -130,7 +130,7 @@ bool TestISO15765_FirstFrame()
         std::cout.flush();
         
         // Create a mock response
-        PASSTHRU_MSG rxMsg = {0};
+        PASSTHRU_MSG rxMsg = {};
         rxMsg.ProtocolID = ISO15765;
         rxMsg.DataSize = 3;
         rxMsg.Data[0] = 0x04;
@@ -236,7 +236,7 @@ bool TestISO15765_MultiFrame()
         ISO15765ComPrimitive cop(PDU_COPT_SENDRECV, (UNUM32)largePayload.size(), largePayload.data(), &ctrlData, nullptr, ISO15765);
         
         // Mock multi-frame response (reassembled by J2534)
-        PASSTHRU_MSG rxMsg = {0};
+        PASSTHRU_MSG rxMsg = {};
         rxMsg.ProtocolID = ISO15765;
         rxMsg.DataSize = 15;
         for (int i = 0; i < 15; ++i)
@@ -331,7 +331,7 @@ bool TestISO14230_Checksum()
         KLineComPrimitive::InitMode::FastInit, "ISO14230");
     
     // Mock Fast Init response
-    PASSTHRU_MSG rxMsg = {0};
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = ISO14230;
     rxMsg.DataSize = 4;
     rxMsg.Data[0] = 0x83;
@@ -375,7 +375,7 @@ bool TestCAN_ComPrimitive()
     CANComPrimitive cop(PDU_COPT_SENDRECV, 8, canData.data(), &ctrlData, nullptr, CAN);
     
     // Mock CAN response
-    PASSTHRU_MSG rxMsg = {0};
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = CAN;
     rxMsg.DataSize = 8;
     rxMsg.Data[0] = 0x10;
@@ -439,7 +439,7 @@ bool TestExpectedResponse()
     CANComPrimitive cop(PDU_COPT_SENDRECV, 3, reqData.data(), &ctrlData, nullptr, CAN);
     
     // Mock matching response
-    PASSTHRU_MSG rxMsg = {0};
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = CAN;
     rxMsg.DataSize = 3;
     rxMsg.Data[0] = 0x7F;
@@ -502,7 +502,7 @@ bool TestTxFlags()
     std::vector<UNUM8> canData = {0x01, 0x02, 0x03, 0x04};
     CANComPrimitive cop(PDU_COPT_SENDRECV, 4, canData.data(), &ctrlData, nullptr, CAN);
     
-    PASSTHRU_MSG rxMsg = {0};
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = CAN;
     rxMsg.DataSize = 4;
     rxMsg.Data[0] = 0x10;
@@ -1003,7 +1003,7 @@ bool TestJ1850Vpw()
     J1850ComPrimitive cop(PDU_COPT_SENDRECV, (UNUM32)frame.size(), frame.data(), &ctrl, nullptr, J1850VPW);
     cop.SetJ2534ProtocolId(cll.GetJ2534ProtocolId());
 
-    PASSTHRU_MSG rxMsg = { 0 };
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = J1850VPW_PS;
     rxMsg.DataSize = 4;
     rxMsg.Data[0] = 0x4C; rxMsg.Data[1] = 0xF0; rxMsg.Data[2] = 0x01; rxMsg.Data[3] = 0x60;
@@ -1086,7 +1086,7 @@ bool TestUniqueRespIdTable()
 
     unsigned long channelID = g_mockDevice->channels.begin()->first;
 
-    PASSTHRU_MSG rxMsg = { 0 };
+    PASSTHRU_MSG rxMsg = {};
     rxMsg.ProtocolID = ISO15765_PS;
     rxMsg.DataSize = 7;
     rxMsg.Data[0] = 0x00; rxMsg.Data[1] = 0x00; rxMsg.Data[2] = 0x07; rxMsg.Data[3] = 0xE8;

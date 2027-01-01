@@ -39,7 +39,7 @@ long CANComPrimitive::StartComm(EventItemPtr& pEvt)
 
 	unsigned long dataSize = static_cast<unsigned long>(m_CoPData.size());
 	unsigned long txFlags = ApplyTxFlags();
-	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize };
+	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize, {} };
 	memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 
 	unsigned long numMsgs = 1;
@@ -69,7 +69,7 @@ long CANComPrimitive::StartComm(EventItemPtr& pEvt)
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
 	{
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		numMsgs = 1;
 		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)
@@ -141,7 +141,7 @@ long CANComPrimitive::SendRecv(EventItemPtr& pEvt)
 
 		unsigned long dataSize = static_cast<unsigned long>(m_CoPData.size());
 		unsigned long txFlags = ApplyTxFlags();
-		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize };
+		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize, {} };
 		memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 
 		unsigned long numMsgs = 1;
@@ -161,7 +161,7 @@ long CANComPrimitive::SendRecv(EventItemPtr& pEvt)
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
 	{
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		unsigned long numMsgs = 1;
 		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)

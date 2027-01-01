@@ -210,7 +210,7 @@ bool ComPrimitive::ReceiveKLineMessage(EventItemPtr& pEvt, long& ret)
 	constexpr int POLL_TIMEOUT_MS = 10;
 	constexpr int TIMEOUT_MS = 1000;
 
-	PASSTHRU_MSG rxMsg = { 0 };
+	PASSTHRU_MSG rxMsg = {};
 	unsigned long numMsgs = 1;
 	ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
 	if (ret == STATUS_NOERROR && rxMsg.RxStatus == START_OF_MESSAGE)

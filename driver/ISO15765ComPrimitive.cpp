@@ -167,7 +167,7 @@ long ISO15765ComPrimitive::StartComm(EventItemPtr& pEvt)
 	unsigned long numMsgs = 1;
 	unsigned long dataSize = static_cast<unsigned long>(firstFrame.size());
 	unsigned long txFlags = ApplyTxFlags();
-	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize };
+	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize, {} };
 	memcpy(txMsg.Data, firstFrame.data(), dataSize);
 	LogFrame("TX", firstFrame);
 
@@ -193,7 +193,7 @@ long ISO15765ComPrimitive::StartComm(EventItemPtr& pEvt)
 	{
 		// With FLOW_CONTROL_FILTER, J2534 device reassembles multi-frame response
 		// Read the complete reassembled message
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		ret = ReadResponse(channelID, rxMsg, TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)
 			{
@@ -251,7 +251,7 @@ long ISO15765ComPrimitive::SendRecv(EventItemPtr& pEvt)
 			unsigned long numMsgs = 1;
 			unsigned long dataSize = static_cast<unsigned long>(firstFrame.size());
 			unsigned long txFlags = ApplyTxFlags();
-			PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize };
+			PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, txFlags, 0, dataSize, dataSize, {} };
 			memcpy(txMsg.Data, firstFrame.data(), dataSize);
 			LogFrame("TX", firstFrame);
 			ret = _PassThruWriteMsgs(channelID, &txMsg, &numMsgs, TIMEOUT_MS);
@@ -270,7 +270,7 @@ long ISO15765ComPrimitive::SendRecv(EventItemPtr& pEvt)
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
 	{
 		// With FLOW_CONTROL_FILTER, J2534 device reassembles multi-frame response
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		ret = ReadResponse(channelID, rxMsg, TIMEOUT_MS);
 			if (ret == STATUS_NOERROR)
 			{

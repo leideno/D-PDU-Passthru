@@ -52,7 +52,7 @@ long J1850ComPrimitive::StartComm(EventItemPtr& pEvt)
 
 	unsigned long numMsgs = 1;
 	unsigned long dataSize = static_cast<unsigned long>(m_CoPData.size());
-	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, ApplyTxFlags(), 0, dataSize, dataSize };
+	PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, ApplyTxFlags(), 0, dataSize, dataSize, {} };
 	memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 
 	ret = _PassThruWriteMsgs(channelID, &txMsg, &numMsgs, TIMEOUT_MS);
@@ -73,7 +73,7 @@ long J1850ComPrimitive::StartComm(EventItemPtr& pEvt)
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
 	{
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		numMsgs = 1;
 		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, TIMEOUT_MS);
 		if (ret == STATUS_NOERROR)
@@ -125,7 +125,7 @@ long J1850ComPrimitive::SendRecv(EventItemPtr& pEvt)
 
 		unsigned long numMsgs = 1;
 		unsigned long dataSize = static_cast<unsigned long>(m_CoPData.size());
-		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, ApplyTxFlags(), 0, dataSize, dataSize };
+		PASSTHRU_MSG txMsg = { m_j2534ProtocolID, 0, ApplyTxFlags(), 0, dataSize, dataSize, {} };
 		memcpy(txMsg.Data, m_CoPData.data(), dataSize);
 
 		ret = _PassThruWriteMsgs(channelID, &txMsg, &numMsgs, TIMEOUT_MS);
@@ -145,7 +145,7 @@ long J1850ComPrimitive::SendRecv(EventItemPtr& pEvt)
 
 	if (m_CopCtrlData.NumReceiveCycles > 0 || m_CopCtrlData.NumReceiveCycles == -1)
 	{
-		PASSTHRU_MSG rxMsg = { 0 };
+		PASSTHRU_MSG rxMsg = {};
 		unsigned long numMsgs = 1;
 		ret = _PassThruReadMsgs(channelID, &rxMsg, &numMsgs, POLL_TIMEOUT_MS);
 		if (ret == STATUS_NOERROR)
