@@ -73,6 +73,12 @@ CXXFLAGS += -std=c++20 -O2 -Wall -Wextra \
 	-D_CRT_SECURE_NO_WARNINGS -DDRIVER_EXPORTS \
 	-I$(BUILD_DIR) -Idriver
 LDFLAGS += $(ARCH_FLAGS) -static -static-libgcc -static-libstdc++
+# STRIP=1 strips symbols/debug sections at link time (much smaller binaries;
+# MinGW builds emit DWARF by default even without -g). Off by default so
+# bench builds keep debug info.
+ifeq ($(STRIP),1)
+  LDFLAGS += -s
+endif
 
 DRIVER_CORE_SRCS := $(filter-out driver/dllmain.cpp,$(wildcard driver/*.cpp))
 DLL_SRCS := $(DRIVER_CORE_SRCS) driver/dllmain.cpp driver/j2534/shim_loader.cpp
@@ -123,6 +129,7 @@ help:
 	@echo "  CXX=<compiler>    Override compiler driver (default: g++ if on PATH, else LLVM clang++ if on PATH)"
 	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.5.1; CI stamps it from the git tag)"
 	@echo "  BUILD_DIR=dir     Build output directory (default build)"
+	@echo "  STRIP=1           Strip symbols/debug sections at link time (much smaller binaries)"
 
 stage: $(TARGET) $(CONFIG_TARGET) $(TOOLS_TARGET) $(VIRTUAL_TARGET)
 	cp $(TARGET) installer/DPDUPassthru.dll
