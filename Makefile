@@ -6,7 +6,8 @@
 #
 # LLVM-MinGW (clang/lld/libc++) is also supported. The compiler is
 # auto-selected from PATH (g++ first, else the arch-prefixed clang++);
-# force LLVM-MinGW with `make USE_LLVM_MINGW=1`. No toolchain paths are
+# force LLVM-MinGW with `make USE_LLVM=1` (legacy alias: USE_LLVM_MINGW=1).
+# No toolchain paths are
 # hardcoded: drivers are found on PATH (i686 by default, x86_64 with
 # ARCH=64). If your toolchain is not on PATH, pass full paths instead:
 #   make CXX=<...>/i686-w64-mingw32-clang++ WINDRES=<...>/i686-w64-mingw32-windres
@@ -19,7 +20,8 @@
 #   make clean      remove build artifacts
 
 # Compiler selection (first match wins):
-#   1. USE_LLVM_MINGW=1          -> arch-prefixed LLVM clang++/windres from PATH
+#   1. USE_LLVM=1                -> arch-prefixed LLVM clang++/windres from PATH
+#                                   (USE_LLVM_MINGW=1 accepted as legacy alias)
 #   2. CXX set by the user       -> respected as-is (command line or environment)
 #   3. auto-select               -> g++ if on PATH, else arch-prefixed clang++
 #                                   if on PATH (no hardcoded toolchain paths)
@@ -34,6 +36,9 @@ endif
 # when llvm-mingw/bin precedes the GCC bin directory in PATH. Prefixed
 # windres defaults to the right arch for both GCC and LLVM toolchains.
 WINDRES ?= $(shell command -v $(WINDRES_PFX)-windres 2>/dev/null || command -v windres)
+ifeq ($(USE_LLVM),1)
+  USE_LLVM_MINGW := 1
+endif
 ifeq ($(USE_LLVM_MINGW),1)
   CXX := $(WINDRES_PFX)-clang++.exe
   WINDRES := $(WINDRES_PFX)-windres.exe
@@ -114,7 +119,7 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  ARCH=64           Build 64-bit (testing only; Tech2Win needs 32-bit)"
-	@echo "  USE_LLVM_MINGW=1  Use LLVM-MinGW clang/lld (prefixed drivers from PATH)"
+	@echo "  USE_LLVM=1        Use LLVM-MinGW clang/lld (prefixed drivers from PATH; alias USE_LLVM_MINGW=1)"
 	@echo "  CXX=<compiler>    Override compiler driver (default: g++ if on PATH, else LLVM clang++ if on PATH)"
 	@echo "  BUILD_VERSION=x   Override embedded version (default 1.2.5.1; CI stamps it from the git tag)"
 	@echo "  BUILD_DIR=dir     Build output directory (default build)"
